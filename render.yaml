@@ -1,0 +1,15 @@
+# Render Blueprint. Frankfurt keeps the server outside the US, where Binance answers 451.
+services:
+  - type: web
+    name: kia-trading
+    runtime: node
+    region: frankfurt
+    plan: free
+    buildCommand: "true"
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: NODE_VERSION
+        value: "22"

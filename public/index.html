@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#071a33" />
+    <title>Kia Trading — Crypto Intelligence</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="kia-theme.css" />
+    <link rel="stylesheet" href="automation.css" />
+    <link rel="stylesheet" href="macro4d.css" />
+  </head>
+  <body>
+    <div class="noise"></div>
+    <header class="topbar">
+      <a class="brand" href="#"><span class="brand-mark">K</span><span>KIA <span>TRADING</span></span></a>
+      <div class="live-pill"><i></i><span data-i18n="live">实时数据</span><b id="latency">-- ms</b></div>
+      <nav>
+        <button class="nav-active" data-i18n="terminal">交易终端</button>
+        <button data-scroll="strategy" data-i18n="strategy">策略引擎</button>
+        <button data-scroll="strategyLab">策略实验室</button>
+        <button data-scroll="alerts" data-i18n="alerts">警报中心</button>
+      </nav>
+      <div class="header-actions">
+        <div class="terminal-clock"><b id="liveClock">--:--:--</b><span id="candleCountdown">NEXT --:--</span></div>
+        <button id="pineExportBtn" class="header-tool">PINE v6</button>
+        <button id="diagnosticsBtn" class="header-tool"><i id="feedStatusDot"></i><span id="feedStatusText">CHECKING</span></button>
+        <select id="language" aria-label="Language">
+          <option value="zh">中文</option><option value="en">English</option><option value="id">Bahasa</option>
+        </select>
+        <button id="notifyBtn" class="icon-btn" title="Notifications">◉</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero-row">
+        <div>
+          <div class="eyebrow" data-i18n="marketOverview">市场全景 / MARKET OVERVIEW</div>
+          <h1 data-i18n="commandCenter">数字资产<br><em>情报中枢</em></h1>
+          <p data-i18n="subtitle">实时追踪价格、未平仓量、杠杆情绪与资金动能，将复杂数据压缩为可执行信号。</p>
+        </div>
+        <div class="signal-orbit">
+          <div class="orbit-ring"></div>
+          <div class="signal-core" id="heroSignal"><small data-i18n="signal">综合信号</small><strong>--</strong><span>-- / 100</span></div>
+        </div>
+      </section>
+
+      <section class="asset-strip">
+        <button class="asset active" data-symbol="BTCUSDT">
+          <span class="coin btc">₿</span><span><b>Bitcoin</b><small>BTC / USDT</small></span>
+          <strong id="btcPrice">--</strong><em id="btcChange">--</em>
+        </button>
+        <button class="asset" data-symbol="ETHUSDT">
+          <span class="coin eth">◆</span><span><b>Ethereum</b><small>ETH / USDT</small></span>
+          <strong id="ethPrice">--</strong><em id="ethChange">--</em>
+        </button>
+        <div class="market-meta">
+          <span><small data-i18n="updated">最后更新</small><b id="updatedAt">--</b></span>
+          <span><small data-i18n="source">数据源</small><b>BINANCE</b></span>
+          <span class="connection"><i></i><b id="connectionText">CONNECTING</b></span>
+        </div>
+      </section>
+
+      <section class="watchlist-section">
+        <div class="watchlist-title"><span data-i18n="secondaryWatch">二级观察池</span><small>9 ASSETS · CLICK TO ANALYZE</small></div>
+        <div class="watchlist" id="watchlist"></div>
+      </section>
+
+      <section class="mtf-panel panel">
+        <div class="mtf-head">
+          <div><b>全周期实时共振雷达</b><small>12-TF STRATEGY MATRIX · 点击周期切换主图</small></div>
+          <div class="mtf-live"><span id="liveSpotPill" class="live-chip">-- $--</span><span id="liveCvdPill" class="live-chip">Tick CVD --</span></div>
+          <div><span id="mtfConsensus">--</span><small>共振强度</small></div>
+        </div>
+        <div class="mtf-grid" id="mtfRadar"></div>
+      </section>
+
+      <section class="k4-ribbon" id="macro4d">
+        <article class="k4-card">
+          <div class="k4-head"><span>01 · Binance 未平仓 OI</span><em id="k4OiChg" class="k4-badge">--</em></div>
+          <div class="k4-main"><strong id="k4OiUsd">--</strong><small id="k4OiNative">--</small></div>
+          <div class="k4-foot"><div class="k4-share-labels" id="k4OiLabels"><span>多头账户 --</span><span>空头账户 --</span></div><div class="k4-share" id="k4OiBar"></div></div>
+        </article>
+        <article class="k4-card">
+          <div class="k4-head"><span>02 · 永续基差 · 资金费率</span><em id="k4BasisTag" class="k4-badge">--</em></div>
+          <div class="k4-main"><strong id="k4Basis">--</strong><small id="k4BasisSub">--</small></div>
+          <div class="k4-foot k4-rows"><div><span>资金费率</span><b id="k4FundingAnnual">--</b></div><div><span>下次结算</span><b id="k4NextFunding" class="gold">--</b></div></div>
+        </article>
+        <article class="k4-card">
+          <div class="k4-head"><span>03 · 杠杆率 OI/成交额</span><em id="k4LevZ" class="k4-badge">--</em></div>
+          <div class="k4-main"><strong id="k4Elr">--</strong><small>资金费率 <b id="k4Funding">--</b></small></div>
+          <div class="k4-foot"><div class="k4-lev"><i id="k4LevFill"></i><b id="k4LevMark"></b></div><div class="k4-share-labels"><span>低杠杆安全区</span><span id="k4LevCap">过热禁开多线</span></div></div>
+        </article>
+        <article class="k4-card">
+          <div class="k4-head"><span>04 · 24H 主动净流</span><em id="k4FlowTag" class="k4-badge">--</em></div>
+          <div class="k4-main"><strong id="k4Flow">--</strong><small>现货 + 永续主动买卖差</small></div>
+          <div class="k4-foot k4-rows"><div><span>永续 Taker</span><b id="k4FlowPerp">--</b></div><div><span>现货 Taker</span><b id="k4FlowSpot">--</b></div><div><span>最近 1H 净额</span><b id="k4FlowHour">--</b></div></div>
+        </article>
+      </section>
+
+      <section class="terminal-grid">
+        <article class="panel chart-panel">
+          <div class="panel-head">
+            <div><span class="coin mini btc" id="chartCoin">₿</span><b id="chartTitle">BTC / USDT</b><small data-i18n="perpetual">现货指数 · 实时</small></div>
+            <div class="chart-actions"><div class="strategy-toggle"><button id="enhancedMode" class="active">增强策略</button><button id="originalMode">原始策略</button></div><div class="zoom-tools"><button id="zoomIn">＋</button><button id="zoomOut">－</button><button id="zoomReset">R</button></div></div>
+          </div>
+          <div class="chart-readout"><span id="ohlcTime">--</span><div class="ohlc" id="ohlc">O -- &nbsp; H -- &nbsp; L -- &nbsp; C --</div><span id="chartAtr">ATR --</span></div>
+          <div class="timeframes" id="timeframes"></div>
+          <div class="chart-wrap"><canvas id="chart" aria-label="可缩放和查看十字线的实时 K 线图"></canvas><div class="chart-loading" id="chartLoading">LOADING MARKET DATA</div><div class="chart-mode-badge" id="chartModeBadge">增强：EMA50/200 + BB + ATR + 实时闸门</div></div>
+          <div class="legend"><span class="ema50-line"></span> EMA 50 <span class="ema-line"></span> EMA 200 <span class="bb-line"></span> BOLLINGER 20 / 2 <span class="volume-box"></span> VOL</div>
+        </article>
+
+        <aside class="panel intelligence" id="strategy">
+          <div class="panel-head"><div><span class="section-index">01</span><b data-i18n="intelligence">市场情报</b></div><small data-i18n="realtimeAnalysis">实时分析</small></div>
+          <div class="score-block">
+            <div class="score-copy"><small data-i18n="compositeScore">综合评分</small><strong id="score">--</strong><span>/100</span></div>
+            <div class="gauge"><i id="gaugeNeedle"></i></div>
+            <div class="signal-badge neutral" id="signalBadge">● <span data-i18n="waiting">等待数据</span></div>
+          </div>
+          <div class="factor-list">
+            <div><span data-i18n="trend">趋势结构</span><b id="trendFactor">--</b><i><em id="trendBar"></em></i></div>
+            <div><span data-i18n="momentum">价格动能</span><b id="momentumFactor">--</b><i><em id="momentumBar"></em></i></div>
+            <div><span data-i18n="leverage">杠杆健康度</span><b id="leverageFactor">--</b><i><em id="leverageBar"></em></i></div>
+            <div><span data-i18n="flow">资金流向</span><b id="flowFactor">--</b><i><em id="flowBar"></em></i></div>
+            <div><span data-i18n="volatility">波动率环境</span><b id="volFactor">--</b><i><em id="volBar"></em></i></div>
+          </div>
+          <div class="strategy-note" id="strategyNote" data-i18n="loadingAnalysis">正在建立市场基线…</div>
+          <div class="trade-plan">
+            <div class="trade-plan-head"><b>执行计划</b><span id="planStatus">WAITING</span></div>
+            <div class="plan-levels">
+              <div><small>参考入场</small><strong id="planEntry">--</strong></div>
+              <div><small>保护止损</small><strong id="planStop">--</strong></div>
+              <div><small>目标 TP1</small><strong id="planTp1">--</strong></div>
+              <div><small>目标 TP2</small><strong id="planTp2">--</strong></div>
+            </div>
+            <div class="plan-risk"><span>风险回报 <b id="planRR">--</b></span><span>单笔风险 ≤ 0.5%</span></div>
+          </div>
+        </aside>
+      </section>
+
+      <section class="metrics-grid">
+        <article class="metric featured"><div class="metric-icon">OI</div><small data-i18n="openInterest">未平仓合约</small><strong id="openInterest">--</strong><span id="oiDelta">--</span><div class="spark" id="oiSpark"></div></article>
+        <article class="metric"><div class="metric-icon">F</div><small data-i18n="funding">资金费率</small><strong id="funding">--</strong><span id="fundingHint">--</span></article>
+        <article class="metric"><div class="metric-icon">L/S</div><small data-i18n="longShort">多空账户比</small><strong id="longShort">--</strong><span id="longShortHint">--</span></article>
+        <article class="metric"><div class="metric-icon">Δ</div><small data-i18n="capitalFlow">主动资金流</small><strong id="capitalFlow">--</strong><span id="flowHint">--</span></article>
+        <article class="metric"><div class="metric-icon">σ</div><small data-i18n="realizedVol">实现波动率</small><strong id="realizedVol">--</strong><span data-i18n="annualized">20周期年化</span></article>
+        <article class="metric"><div class="metric-icon">TOP</div><small>大户持仓多空比</small><strong id="topRatio">--</strong><span id="topRatioHint">Binance 前 20% 账户</span></article>
+      </section>
+
+      <section class="quant-workbench panel" id="quantWorkbench">
+        <div class="panel-head">
+          <div><span class="section-index">QX</span><b>策略优化与滚动回测</b></div>
+          <small>REAL KLINES · NO SYNTHETIC DATA · 0.05% FEE</small>
+        </div>
+        <div class="quant-layout">
+          <div class="quant-charts">
+            <div class="quant-chart-head k4-subhead"><div><b>四维共振副图</b><small class="k4-legend"><i class="flow"></i>净资金流 <i class="oi"></i>OI 变化% <i class="lev"></i>杠杆 Z <i class="bw"></i>BB 带宽 · 与主图缩放同步</small></div><span id="quantLiveGate">等待行情</span></div>
+            <canvas id="telemetryChart" class="k4-canvas" aria-label="净资金流、OI 变化、杠杆 Z 值与布林带宽副图"></canvas>
+            <div class="quant-chart-head"><div><b>策略净值对比</b><small>原始 BB+EMA200 vs 增强共振策略</small></div><span>起始资金 10,000 USDT</span></div>
+            <canvas id="equityChart" aria-label="原始策略与增强策略净值曲线"></canvas>
+          </div>
+          <aside class="quant-controls">
+            <div class="quant-control-head"><div><b>参数调优台</b><small>修改后使用当前真实 K 线立即重算</small></div><button id="resetQuantParams">重置</button></div>
+            <label><span>BB 周期 <b id="bbPeriodValue">20</b></span><input id="bbPeriodInput" type="range" min="10" max="40" step="1" value="20"></label>
+            <label><span>BB 标准差 <b id="bbStdValue">2.0</b></span><input id="bbStdInput" type="range" min="1.5" max="3" step="0.1" value="2"></label>
+            <label><span>波动扩张门槛 <b id="volExpansionValue">1.05x</b></span><input id="volExpansionInput" type="range" min="0.8" max="1.6" step="0.05" value="1.05"></label>
+            <label><span>ATR 移动止损 <b id="trailAtrValue">2.6x</b></span><input id="trailAtrInput" type="range" min="1.2" max="4" step="0.1" value="2.6"></label>
+            <label><span>杠杆过热上限 (OI Z-Score) <b id="levCapValue">1.80σ</b></span><input id="levCapInput" type="range" min="0.8" max="3" step="0.05" value="1.8"></label>
+            <div class="backtest-table-wrap">
+              <table class="backtest-table"><thead><tr><th>指标</th><th>原始</th><th>增强</th></tr></thead><tbody>
+                <tr><td>净收益</td><td id="btBaseReturn">--</td><td id="btEnhancedReturn">--</td></tr>
+                <tr><td>最大回撤</td><td id="btBaseDrawdown">--</td><td id="btEnhancedDrawdown">--</td></tr>
+                <tr><td>胜率</td><td id="btBaseWinrate">--</td><td id="btEnhancedWinrate">--</td></tr>
+                <tr><td>夏普比率</td><td id="btBaseSharpe">--</td><td id="btEnhancedSharpe">--</td></tr>
+                <tr><td>交易 / 过滤</td><td id="btBaseTrades">--</td><td id="btEnhancedTrades">--</td></tr>
+              </tbody></table>
+            </div>
+            <p class="filter-breakdown" id="filterBreakdown">--</p>
+            <p class="quant-note">❕ 回测使用最近 1500 根 Binance K 线：逐根资金流来自 K 线的主动买入成交额，杠杆 Z 来自 Binance OI 历史（约 30 天，窗口外不启用该闸门）。费率与多空比只作为实时开仓闸门，不伪造历史序列。</p>
+          </aside>
+        </div>
+      </section>
+
+      <section class="heat-panel panel" id="sensitivity">
+        <div class="panel-head">
+          <div><span class="section-index">SX</span><b>参数敏感度热力图 · 过拟合检测</b></div>
+          <small id="heatStatus">等待数据</small>
+        </div>
+        <div class="heat-toolbar">
+          <div class="heat-assets" id="heatAssets"></div>
+          <label>指标 <select id="heatMetric"></select></label>
+          <button id="heatRefresh">重新拉取</button>
+        </div>
+        <div class="heat-layout">
+          <div class="heat-main">
+            <div class="heat-caption"><b>BB 周期 × 波动扩张门槛</b><small id="heatFrame">--</small></div>
+            <div class="heat-wrap"><div class="heat-grid" id="heatGrid"></div><div class="heat-tip" id="heatTip" hidden></div></div>
+            <div class="heat-legend"><span>亏损</span><i></i><span>0</span><i class="pos"></i><span>盈利</span><em>□ 白框 = 当前参数 · 点击任意格子套用</em></div>
+          </div>
+          <div class="heat-side">
+            <table class="heat-table">
+              <thead><tr><th>标的</th><th>当前参数</th><th>网格中位</th><th>邻域均值</th><th>正收益格</th><th>结论</th></tr></thead>
+              <tbody id="heatSummary"></tbody>
+            </table>
+            <p class="quant-note">❕ 怎么看：好参数应该处在一片同色区域中间（「稳健」）。如果只有当前格子表现好、周围 3×3 邻域明显变差，或正收益格子占比很低，就是「孤峰」，换个行情大概率失效。其余参数（BB 标准差、ATR 止损、杠杆上限）固定为调优台当前值；交易少于 3 笔记为「样本不足」。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="history-panel panel" id="historyAnalytics">
+        <div class="panel-head">
+          <div><span class="section-index">HP</span><b>历史分位与投资决策</b></div>
+          <small>DERIVATIVES · VOLATILITY · COST BASIS</small>
+        </div>
+        <div class="history-periods" id="historyPeriods"></div>
+        <div class="history-summary">
+          <div><small>当前投资评分</small><strong id="investmentScore">--</strong><span>/100</span></div>
+          <div><b id="investmentSignal">等待数据</b><p id="investmentReason">正在加载历史分布并判断市场环境。</p></div>
+          <div class="history-note" id="historyNote">历史分位表示当前值在所选样本中的相对位置，并非价格涨跌概率。</div>
+        </div>
+        <div class="percentile-grid" id="percentileGrid"></div>
+      </section>
+
+      <section class="strategy-lab panel" id="strategyLab">
+        <div class="panel-head">
+          <div><span class="section-index">LAB</span><b>非方向性策略实验室</b></div>
+          <small>PAPER MODE · NO LIVE EXECUTION</small>
+        </div>
+        <div class="lab-intro">
+          <div><strong>目标：赚取结构性价差，而非预测涨跌</strong><p>把费用、滑点、延迟与库存风险全部计入。只有净优势大于安全缓冲时才产生纸上信号。</p></div>
+          <div class="paper-badge">● PAPER TRADING ONLY</div>
+        </div>
+        <div class="lab-grid">
+          <article class="lab-card">
+            <div class="lab-card-head"><span>01</span><div><b>ETF 创设 / 赎回价差</b><small>ETF PREMIUM MONITOR</small></div></div>
+            <div class="auto-source" id="etfAutoStatus">AUTO · CONNECTING BLACKROCK</div>
+            <p>用 ETF 市价与每份额 BTC 指示净值比较，模拟 AP 在溢价创设、折价赎回的批发—零售价差。</p>
+            <div class="strategy-tip">❕ 正溢价代表 ETF 比 NAV 贵；净优势需覆盖交易、融资、申赎和对冲成本。普通账户没有 AP 权限，因此这里只是价差观察，不是可直接复制的交易。</div>
+            <div class="lab-fields">
+              <label>ETF 市价 USD<input id="etfPriceInput" type="number" step="0.01" placeholder="输入 IBIT 市价"></label>
+              <label>每份额 BTC<input id="btcPerShareInput" type="number" step="0.00000001" value="0.00057"></label>
+              <label>总成本 bps<input id="etfCostInput" type="number" step="1" value="18"></label>
+              <label>安全缓冲 bps<input id="etfBufferInput" type="number" step="1" value="12"></label>
+            </div>
+            <div class="lab-output"><small>指示 NAV / 溢折价 / 净优势</small><strong id="etfResult">等待 ETF 市价</strong><span id="etfSignal">NO SIGNAL</span></div>
+          </article>
+
+          <article class="lab-card">
+            <div class="lab-card-head"><span>02</span><div><b>跨平台互补套利</b><small>POLYMARKET × KALSHI</small></div></div>
+            <div class="auto-source" id="pairAutoStatus">AUTO · CONNECTING GAMMA + CLOB</div>
+            <p>在两个平台买入同一命题的相反结果。只有 YES + NO 的可成交成本低于 $1，并覆盖费用和滑点，才存在锁定边际。</p>
+            <div class="strategy-tip">❕ 必须核对命题、截止时间和结算来源完全一致。相似但不相同的事件属于基差交易，不是无风险套利。</div>
+            <div class="lab-fields">
+              <label>UP 最优卖价<input id="upAskInput" type="number" min="0" max="1" step="0.001" placeholder="0.48"></label>
+              <label>DOWN 最优卖价<input id="downAskInput" type="number" min="0" max="1" step="0.001" placeholder="0.49"></label>
+              <label>费用 + Gas ¢<input id="polyFeeInput" type="number" step="0.01" value="0.8"></label>
+              <label>延迟冲击 ¢<input id="latencyCostInput" type="number" step="0.01" value="0.6"></label>
+            </div>
+            <div class="lab-output"><small>组合成本 / 每组净收益 / 收益率</small><strong id="pairResult">等待双边报价</strong><span id="pairSignal">NO SIGNAL</span></div>
+          </article>
+
+          <article class="lab-card">
+            <div class="lab-card-head"><span>03</span><div><b>公允价值与库存对冲</b><small>MARKET MAKING SIMULATOR</small></div></div>
+            <div class="auto-source" id="makerAutoStatus">AUTO · BINANCE ORDER BOOK</div>
+            <p>用盘口微价格和不平衡度估计短期公允价值，再按库存偏移报价，分离价差捕获与方向暴露。</p>
+            <div class="strategy-tip">❕ 盘口失衡只影响短期报价，不代表确定方向。库存绝对值越大，模型越优先减仓，而不是继续追求价差。</div>
+            <div class="lab-fields">
+              <label>基础半价差 bps<input id="spreadInput" type="number" step="0.5" value="4"></label>
+              <label>库存敏感度 bps<input id="inventorySkewInput" type="number" step="0.5" value="6"></label>
+              <label class="wide">当前库存 -100 至 +100<input id="inventoryInput" type="range" min="-100" max="100" value="0"><span id="inventoryValue">0</span></label>
+            </div>
+            <div class="book-stats"><span>盘口不平衡 <b id="bookImbalance">--</b></span><span>微价格 <b id="microPrice">--</b></span></div>
+            <div class="lab-output"><small>模型买价 / 公允价值 / 模型卖价</small><strong id="makerResult">等待实时订单簿</strong><span id="makerSignal">PAPER QUOTES</span></div>
+          </article>
+        </div>
+        <div class="cross-venue">
+          <div class="cross-head">
+            <div><b>跨平台实时盘口比较</b><small>仅展示通过命题数字与到期日匹配的候选事件</small></div>
+            <select id="crossMarketSelect"><option>正在载入匹配事件…</option></select>
+          </div>
+          <div class="venue-table-wrap">
+            <table class="venue-table">
+              <thead><tr><th>平台</th><th>YES 买一</th><th>YES 卖一</th><th>NO 买一</th><th>NO 卖一</th><th>数据状态</th></tr></thead>
+              <tbody id="venueQuotes"><tr><td colspan="6">等待公共盘口 API</td></tr></tbody>
+            </table>
+          </div>
+          <div class="arb-dashboard">
+            <div><small>路径 A</small><b>买 Poly YES + 买 Kalshi NO</b><strong id="routeAEdge">--</strong><span id="routeACost">--</span></div>
+            <div><small>路径 B</small><b>买 Kalshi YES + 买 Poly NO</b><strong id="routeBEdge">--</strong><span id="routeBCost">--</span></div>
+            <div class="arb-verdict"><small>预估净利差</small><strong id="crossVenueEdge">--</strong><b id="crossVenueSignal">NO SIGNAL</b><p id="crossVenueReason">等待两个平台的真实可成交盘口。</p></div>
+          </div>
+        </div>
+        <div class="lab-warning">这些工具模拟策略数学结构，不代表你拥有 ETF 授权参与商权限、稳定双腿成交能力或交易所做市优先级。任何真实执行都需要独立验证法律资格、费用、深度与对冲通道。</div>
+      </section>
+
+      <section class="lower-grid" id="alerts">
+        <article class="panel alert-panel">
+          <div class="panel-head"><div><span class="section-index">02</span><b data-i18n="alertCenter">实时警报</b></div><button id="clearAlerts" data-i18n="clear">清空</button></div>
+          <div id="alertFeed" class="alert-feed"></div>
+        </article>
+        <article class="panel methodology">
+          <div class="panel-head"><div><span class="section-index">03</span><b data-i18n="modelLogic">模型逻辑</b></div><small>v1.0</small></div>
+          <p data-i18n="methodText">信号由趋势 30%、动能 20%、杠杆 20%、资金流 20%、波动环境 10% 加权生成。高于 65 为多头，低于 35 为空头，中间区域保持观望。</p>
+          <div class="formula">SCORE = .30T + .20M + .20L + .20F + .10V</div>
+          <p>四维遥测全部来自 Binance：USD-M 未平仓量与账户多空比、永续基差与资金费率、OI Z 值杠杆拥挤度、现货 + 永续主动净资金流。访问者的浏览器不直连 Binance，所有行情经服务器中转。</p>
+          <p class="disclaimer" data-i18n="disclaimer">仅供研究，不构成投资建议。全部行情来自 Binance 公开接口，经服务器中转。</p>
+        </article>
+      </section>
+    </main>
+    <div class="terminal-modal" id="diagnosticsModal" hidden>
+      <div class="modal-card"><div class="modal-head"><div><b>实时数据源诊断</b><small>公开 API / WebSocket 状态与最近延迟</small></div><button data-close-modal="diagnosticsModal">×</button></div><div class="diagnostic-list" id="diagnosticList"></div><div class="modal-foot"><span id="diagnosticSync">尚未完成同步</span><button id="retryDiagnostics">立即重新探测</button></div></div>
+    </div>
+    <div class="terminal-modal" id="pineModal" hidden>
+      <div class="modal-card pine-card"><div class="modal-head"><div><b>Kia Trading 增强策略 · Pine Script v6</b><small>参数与调优台同步；OI 闸门读取 TradingView 的 &lt;合约&gt;_OI 数据，资金流使用 K 线位置量能代理</small></div><button data-close-modal="pineModal">×</button></div><pre id="pineCode"></pre><div class="modal-foot"><span id="copyStatus">可复制至 TradingView Pine Editor</span><button id="copyPine">复制代码</button></div></div>
+    </div>
+    <footer><span>KIA TRADING / 2026</span><span data-i18n="footer">LIVE MARKET INTELLIGENCE · RESEARCH USE ONLY</span></footer>
+    <script src="backtest.js"></script>
+    <script src="macro4d.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
