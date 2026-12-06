@@ -475,4 +475,4 @@ async function binanceHealth() {
   };
 }
 
-module.exports = { relayRest, relayStream, binanceHealth };
+module.exports = { relayRest, relayStream, binanceHealth, validate, takeBudget, UPSTREAM };

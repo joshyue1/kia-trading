@@ -684,8 +684,9 @@ function updateQuantWorkbench() {
   const rows = state.candles,
     p = state.quantParams,
     series = quantSeries(rows, p, currentOIPoints(), state.frame),
-    base = simulateStrategy(rows, series, false, p, state.frame),
-    enhanced = simulateStrategy(rows, series, true, p, state.frame);
+    costs = { slippage: slippageFor(state.symbol) },
+    base = simulateStrategy(rows, series, false, p, state.frame, costs),
+    enhanced = simulateStrategy(rows, series, true, p, state.frame, costs);
   const setMetric = (id, value, positive) => {
     const element = $(id);
     element.textContent = value;
@@ -706,10 +707,19 @@ function updateQuantWorkbench() {
   $('btEnhancedSharpe').textContent = fmt(enhanced.sharpe, 2);
   $('btBaseTrades').textContent = `${base.trades}`;
   $('btEnhancedTrades').textContent = `${enhanced.trades} / ${enhanced.filtered}`;
+  const hold = base.benchmark;
+  setMetric(
+    'btHold',
+    `${hold.returnPct >= 0 ? '+' : ''}${fmt(hold.returnPct, 1)}% · 回撤 -${fmt(hold.maxDrawdown, 1)}%`,
+    hold.returnPct >= 0,
+  );
   const r = enhanced.reasons;
-  $('filterBreakdown').textContent = enhanced.filtered
-    ? `拦截原因（可重复计）：趋势 ${r.trend} · 波动 ${r.vol} · 量能 ${r.volume} · 资金流出 ${r.flow} · 杠杆过热 ${r.lev}`
-    : '当前样本内没有被拦截的突破信号';
+  const costNote = `成交：次根开盘 · 手续费 0.05% + 滑点 ${fmt(costs.slippage * 100, 2)}%`;
+  const levNote = enhanced.levGate ? '' : ' · 1s/1m 周期 OI 只有 5 分钟粒度，杠杆闸门不参与';
+  $('filterBreakdown').textContent =
+    (enhanced.filtered
+      ? `拦截原因（可重复计）：趋势 ${r.trend} · 波动 ${r.vol} · 量能 ${r.volume} · 资金流出 ${r.flow} · 杠杆过热 ${r.lev}`
+      : '当前样本内没有被拦截的突破信号') + ` · ${costNote}${levNote}`;
   $('chartModeBadge').textContent =
     state.strategyMode === 'original'
       ? `原始：BB 上轨突破 + EMA200 · ${base.trades} 笔`

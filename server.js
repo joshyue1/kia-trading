@@ -345,11 +345,11 @@ const server = http.createServer((request, response) => {
   if (request.method !== 'GET' && request.method !== 'HEAD') return response.writeHead(405).end('Method not allowed');
   serveStatic(request, response);
 });
-server.listen(port, host, () => console.log(`Bluetraders: http://${host}:${port}`));
+if (require.main === module) server.listen(port, host, () => console.log(`Bluetraders: http://${host}:${port}`));
 
 // Render's free plan sleeps after 15 minutes without inbound traffic, and waking takes 30-50 s.
 // When deployed there, ping our own public URL every 10 minutes so first visitors don't wait.
-if (process.env.RENDER_EXTERNAL_URL && process.env.KEEP_AWAKE !== '0') {
+if (require.main === module && process.env.RENDER_EXTERNAL_URL && process.env.KEEP_AWAKE !== '0') {
   setInterval(
     () => {
       fetch(`${process.env.RENDER_EXTERNAL_URL}/api/health`, { signal: AbortSignal.timeout(10000) }).catch(() => {});
@@ -357,3 +357,5 @@ if (process.env.RENDER_EXTERNAL_URL && process.env.KEEP_AWAKE !== '0') {
     10 * 60 * 1000,
   ).unref();
 }
+
+module.exports = { server, normalizedNumbers, marketSimilarity, kalshiPrice, cached };

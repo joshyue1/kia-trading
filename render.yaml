@@ -1,7 +1,7 @@
 # Render Blueprint. Frankfurt keeps the server outside the US, where Binance answers 451.
 services:
   - type: web
-    name: kia-trading
+    name: bluetraders
     runtime: node
     region: frankfurt
     plan: free

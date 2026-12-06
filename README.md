@@ -30,7 +30,8 @@ BTC / ETH 实时市场情报面板，包含 K 线、布林带、EMA 200、未平
 
 - REST：`/bapi/spot/*` → api.binance.com/api/v3，`/bapi/fapi/*` → fapi.binance.com/fapi/v1，`/bapi/fdata/*` → fapi.binance.com/futures/data。只放行白名单接口和 11 个标的，带短时缓存并合并相同请求，多人访问时 Binance 请求权重基本不变
 - 实时推送：`/bstream/kline`（K 线，最多 2 次/秒）、`/bstream/trades`（永续 aggTrade 按 250ms 汇总成 Tick CVD，失败时切现货）。服务器对每个流只开一条上游连接，以 SSE 分发给所有访问者
-- `/api/health` 会探测服务器到 Binance 现货、合约的连通性
+- `/api/health` 只做存活检查（不访问上游），`/api/health/binance` 探测服务器到 Binance 现货、合约的连通性（缓存 15 秒）
+- 防滥用：每个接口的查询参数、`limit` 和 `endTime` 都走白名单，随机参数无法绕过缓存；每个 IP 每分钟最多 600 个中转请求（batch 按条数计，单次最多 25 条）；缓存总量上限 48 MB
 
 ## 四维遥测
 
@@ -43,12 +44,16 @@ BTC / ETH 实时市场情报面板，包含 K 线、布林带、EMA 200、未平
 ## 回测与参数敏感度热力图
 
 - 回测使用最近 1500 根 Binance K 线（自动分页），增强策略在原始 BB+EMA200 上叠加趋势、波动扩张、量能、逐根资金流、OI Z 值五道闸门，并统计拦截原因与夏普
+- 成交模型：信号在 K 线收盘确认，下一根开盘成交；手续费 0.05%，滑点按流动性分档（BTC/ETH 0.02%，BNB/SOL/XRP/TRX 0.04%，其余 0.08%）；同时给出同期持有的收益与回撤作基准
+- 1s / 1m 周期：OI 历史最细只有 5 分钟，杠杆闸门在这两个周期不参与
+- Walk-forward：热力图只用前 70% 的 K 线扫描参数，后 30% 留作样本外验证，并显示样本内最优参数在样本外的真实表现
 - 热力图：对 BTC、ETH 和 9 个观察池标的，扫描 BB 周期（10–40）× 波动扩张门槛（0.8–1.6x）共 81 组参数，指标可切换净收益 / 夏普 / 最大回撤 / 交易数
 - 汇总表给出每个标的：当前参数收益、网格中位、3×3 邻域均值、正收益格子占比和结论（稳健 / 孤峰·过拟合风险 / 无优势 / 样本不足）。点击格子即可套用参数
 
 ## 本地开发与部署
 
 ```bash
+npm test        # 回测与中转逻辑的单元测试
 npm run dev     # 本机经 127.0.0.1:7890 代理访问 Binance
 npm start       # 云端直连（Render 使用 render.yaml，法兰克福机房）
 ```
@@ -58,7 +63,7 @@ npm start       # 云端直连（Render 使用 render.yaml，法兰克福机房�
 自动模式的数据源：
 
 - ETF：贝莱德 iShares 官方 IBIT 页面中的日频 NAV、收盘价和数据日期
-- 预测市场：Polymarket Gamma + CLOB 与 Kalshi `/trade-api/v2/markets` 公共盘口，自动比较跨平台 YES/NO 互补路径
+- 预测市场：Polymarket Gamma + CLOB + Data API v2 与 Kalshi `/trade-api/v2/markets` 公共盘口，自动比较跨平台 YES/NO 互补路径
 - 做市模型：Binance 当前币种 20 档订单簿
 
 外部接口不可用时模块会失败关闭并显示 `AUTO OFFLINE`，ETF 与预测市场仍可切换到手工报价做纸上计算。官方 IBIT 数据是日频数据，不是盘中 iNAV。

@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#071a33" />
     <title>Bluetraders — Crypto Intelligence</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="fonts.css" />
     <link rel="stylesheet" href="styles.css" />
-    <link rel="stylesheet" href="kia-theme.css" />
+    <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="automation.css" />
     <link rel="stylesheet" href="macro4d.css" />
     <link rel="stylesheet" href="mobile.css" />
@@ -328,6 +329,10 @@
                     <td id="btBaseTrades">--</td>
                     <td id="btEnhancedTrades">--</td>
                   </tr>
+                  <tr>
+                    <td>同期持有</td>
+                    <td id="btHold" colspan="2">--</td>
+                  </tr>
                 </tbody>
               </table>
             </div>
@@ -364,16 +369,18 @@
               <span>亏损</span><i></i><span>0</span><i class="pos"></i><span>盈利</span
               ><em>□ 白框 = 当前参数 · 点击任意格子套用</em>
             </div>
+            <div class="heat-walk" id="heatWalk"></div>
           </div>
           <div class="heat-side">
             <table class="heat-table">
               <thead>
                 <tr>
                   <th>标的</th>
-                  <th>当前参数</th>
+                  <th>样本内</th>
                   <th>网格中位</th>
                   <th>邻域均值</th>
                   <th>正收益格</th>
+                  <th>样本外</th>
                   <th>结论</th>
                 </tr>
               </thead>
@@ -383,6 +390,11 @@
               ❕ 怎么看：好参数应该处在一片同色区域中间（「稳健」）。如果只有当前格子表现好、周围 3×3
               邻域明显变差，或正收益格子占比很低，就是「孤峰」，换个行情大概率失效。其余参数（BB 标准差、ATR
               止损、杠杆上限）固定为调优台当前值；交易少于 3 笔记为「样本不足」。
+            </p>
+            <p class="quant-note">
+              热力图只用前 70% 的 K 线计算，后 30% 从不参与选参。「样本外」列是当前参数在这段留出数据上的表现，并与同期持有对照；
+              样本内稳健但样本外亏损且跑输持有，记为「样本外失效」。成交按信号收盘确认、下一根开盘成交，含 0.05% 手续费与按流动性分档的滑点（BTC/ETH
+              0.02%，BNB/SOL/XRP/TRX 0.04%，其余 0.08%）。
             </p>
           </div>
         </div>

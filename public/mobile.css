@@ -286,6 +286,14 @@
   .heat-table td {
     padding: 7px 4px;
   }
+  /* seven columns don't fit at phone width: hide grid median / neighbourhood and the hold note */
+  .heat-table th:nth-child(3),
+  .heat-table td:nth-child(3),
+  .heat-table th:nth-child(4),
+  .heat-table td:nth-child(4),
+  .heat-table td:nth-child(6) small {
+    display: none;
+  }
   .heat-tip {
     left: 8px !important;
     right: 8px;

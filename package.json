@@ -1,12 +1,15 @@
 {
-  "name": "kia-trading",
-  "version": "1.1.0",
+  "name": "bluetraders",
+  "version": "1.2.0",
   "private": true,
   "description": "BTC / ETH live market intelligence dashboard (Binance data, relayed server-side)",
   "main": "server.js",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node server.js",
-    "dev": "NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:7890 HTTP_PROXY=http://127.0.0.1:7890 node server.js"
+    "dev": "NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:7890 HTTP_PROXY=http://127.0.0.1:7890 node server.js",
+    "test": "node --test test/*.test.js"
   }
 }

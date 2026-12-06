@@ -1,5 +1,5 @@
 /* 4D macro ribbon + subchart — keeps the 4D Quant Terminal look (rounded cards, TradingView palette)
-   inside the Kia Trading layout. */
+   inside the Bluetraders layout. */
 :root {
   --k4-bg: #0f1726;
   --k4-card: #131c2c;
@@ -496,4 +496,32 @@
   .mtf-head .mtf-live {
     display: none;
   }
+}
+/* walk-forward summary under the heatmap */
+.heat-walk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  font: 10px/1.5 var(--mono);
+}
+.heat-walk:empty {
+  display: none;
+}
+.heat-walk b {
+  color: var(--text);
+}
+.heat-walk em {
+  font-style: normal;
+  font-weight: 600;
+}
+.heat-walk em.good {
+  color: var(--green);
+}
+.heat-walk em.bad {
+  color: var(--red);
 }

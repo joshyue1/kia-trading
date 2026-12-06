@@ -172,9 +172,23 @@ function quantSeries(rows, params, oiPoints, frame) {
     ...alignDerivatives(rows, oiPoints || [], frame),
   };
 }
-function simulateStrategy(rows, series, enhanced, params, frame) {
-  const fee = 0.0005,
-    start = Math.max(200, params.bbPeriod + 15),
+// Execution model. A signal is only known once its bar has closed, so it fills at the NEXT bar's open,
+// paying the taker fee plus a slippage allowance that grows as liquidity thins out.
+const FEE = 0.0005;
+const SLIPPAGE = { BTCUSDT: 0.0002, ETHUSDT: 0.0002, BNBUSDT: 0.0004, SOLUSDT: 0.0004, XRPUSDT: 0.0004, TRXUSDT: 0.0004 };
+const slippageFor = symbol => SLIPPAGE[symbol] ?? 0.0008; // SUI, NEAR, ZEC, HYPE, WLD and anything else
+// Binance OI history is 5-minute at best; on these frames one OI value spans many bars, so the leverage
+// gate would be meaningless and is switched off.
+const COARSE_OI_FRAMES = new Set(['1s', '1m']);
+const WARMUP_BARS = 200;
+const WALK_FORWARD_SPLIT = 0.7; // first 70% picks parameters, last 30% is held out
+
+// options: { from, to } bar window to trade in (indicators still use all earlier bars), { slippage } per side.
+function simulateStrategy(rows, series, enhanced, params, frame, options = {}) {
+  const from = Math.max(WARMUP_BARS, params.bbPeriod + 15, options.from ?? 0),
+    to = Math.min(rows.length, options.to ?? rows.length),
+    slip = options.slippage ?? 0,
+    levGate = !COARSE_OI_FRAMES.has(frame),
     curve = [],
     signals = Array(rows.length).fill(null);
   const reasons = { trend: 0, vol: 0, volume: 0, flow: 0, lev: 0 },
@@ -188,63 +202,70 @@ function simulateStrategy(rows, series, enhanced, params, frame) {
     maxDrawdown = 0,
     wins = 0,
     trades = 0,
-    filtered = 0;
+    filtered = 0,
+    pending = null; // 'BUY' | 'EXIT', decided at a close and filled at the next open
   const close = (i, price) => {
-    equity = position * price * (1 - fee);
+    equity = position * price * (1 - FEE);
     if (equity > entryEquity) wins++;
     tradeLog.push({ entry: entryIndex, exit: i, ret: (equity / entryEquity - 1) * 100 });
     position = 0;
     trades++;
   };
   rows.forEach((row, i) => {
-    if (i >= start) {
-      const baseEntry = row.c > series.ema200[i] && row.h > series.upper[i],
-        baseExit = row.c < series.ema200[i] && row.l < series.lower[i];
-      if (!position && baseEntry) {
-        const flow = series.flow[i],
-          z = series.levZ[i];
-        const checks = {
-          trend: row.c > series.ema50[i] && series.ema50[i] > series.ema200[i],
-          vol:
-            series.atr[i] >= series.avgAtr[i] * params.volExpansion ||
-            series.width[i] >= series.avgWidth[i] * params.volExpansion,
-          volume: row.v >= series.avgVolume[i] * 0.85,
-          flow: flow === null || flow > 0,
-          lev: z === null || z <= params.levCap,
-        };
-        const failed = Object.keys(checks).filter(k => !checks[k]);
-        if (!enhanced || !failed.length) {
-          entryEquity = equity;
-          entryIndex = i;
-          position = (equity * (1 - fee)) / row.c;
-          highest = row.h;
-          signals[i] = 'BUY';
-        } else {
-          filtered++;
-          failed.forEach(k => reasons[k]++);
-          signals[i] = 'FILTER';
+    if (i >= from && i < to) {
+      if (pending === 'BUY') {
+        entryEquity = equity;
+        entryIndex = i;
+        position = (equity * (1 - FEE)) / (row.o * (1 + slip));
+        highest = row.h;
+      } else if (pending === 'EXIT') close(i, row.o * (1 - slip));
+      pending = null;
+      // A signal on the window's last bar could never be filled inside the window.
+      if (i < to - 1) {
+        const baseEntry = row.c > series.ema200[i] && row.h > series.upper[i],
+          baseExit = row.c < series.ema200[i] && row.l < series.lower[i];
+        if (!position && baseEntry) {
+          const flow = series.flow[i],
+            z = levGate ? series.levZ[i] : null;
+          const checks = {
+            trend: row.c > series.ema50[i] && series.ema50[i] > series.ema200[i],
+            vol:
+              series.atr[i] >= series.avgAtr[i] * params.volExpansion ||
+              series.width[i] >= series.avgWidth[i] * params.volExpansion,
+            volume: row.v >= series.avgVolume[i] * 0.85,
+            flow: flow === null || flow > 0,
+            lev: z === null || z <= params.levCap,
+          };
+          const failed = Object.keys(checks).filter(k => !checks[k]);
+          if (!enhanced || !failed.length) {
+            pending = 'BUY';
+            signals[i] = 'BUY';
+          } else {
+            filtered++;
+            failed.forEach(k => reasons[k]++);
+            signals[i] = 'FILTER';
+          }
+        } else if (position) {
+          highest = Math.max(highest, row.h);
+          const trailing = highest - params.trailAtr * series.atr[i];
+          const z = levGate ? series.levZ[i] : null;
+          const overheat = z !== null && z > params.levCap + 0.55 && (series.flow[i] ?? 0) < 0;
+          if (enhanced ? baseExit || row.c < series.ema50[i] || row.c < trailing || overheat : baseExit) {
+            pending = 'EXIT';
+            signals[i] = 'EXIT';
+          }
         }
-      } else if (position) {
-        highest = Math.max(highest, row.h);
-        const trailing = highest - params.trailAtr * series.atr[i];
-        const overheat = series.levZ[i] !== null && series.levZ[i] > params.levCap + 0.55 && (series.flow[i] ?? 0) < 0;
-        if (enhanced ? baseExit || row.c < series.ema50[i] || row.c < trailing || overheat : baseExit) {
-          close(i, row.c);
-          signals[i] = 'EXIT';
-        }
-      }
+      } else if (position) close(i, row.c * (1 - slip)); // mark-to-market exit at the window's end
     }
     const marked = position ? position * row.c : equity;
-    peak = Math.max(peak, marked);
-    maxDrawdown = Math.max(maxDrawdown, ((peak - marked) / peak) * 100);
+    if (i >= from && i < to) {
+      peak = Math.max(peak, marked);
+      maxDrawdown = Math.max(maxDrawdown, ((peak - marked) / peak) * 100);
+    }
     curve.push(marked);
   });
-  if (position) {
-    close(rows.length - 1, rows.at(-1).c);
-    curve[curve.length - 1] = equity;
-  }
   const returns = curve
-    .slice(start)
+    .slice(from, to)
     .map((v, i, a) => (i ? v / a[i - 1] - 1 : 0))
     .slice(1);
   const mean = returns.reduce((s, v) => s + v, 0) / Math.max(1, returns.length);
@@ -260,38 +281,87 @@ function simulateStrategy(rows, series, enhanced, params, frame) {
     sharpe: sd ? (mean / sd) * Math.sqrt(periodsPerYear(frame)) : 0,
     curve,
     signals,
+    benchmark: buyAndHold(rows, from, to, slip),
+    from,
+    to,
+    levGate,
   };
 }
 
-/* ---------- sensitivity heatmap ---------- */
+// Same window, same costs: buy at the first bar's open, sell at the last bar's close.
+function buyAndHold(rows, from, to, slip = 0) {
+  if (to - from < 2) return { returnPct: 0, maxDrawdown: 0 };
+  const units = (10000 * (1 - FEE)) / (rows[from].o * (1 + slip));
+  let peak = 10000,
+    maxDrawdown = 0;
+  for (let i = from; i < to; i++) {
+    const marked = units * rows[i].c;
+    peak = Math.max(peak, marked);
+    maxDrawdown = Math.max(maxDrawdown, ((peak - marked) / peak) * 100);
+  }
+  const final = units * rows[to - 1].c * (1 - slip) * (1 - FEE);
+  return { returnPct: (final / 10000 - 1) * 100, maxDrawdown };
+}
+
+/* ---------- sensitivity heatmap (walk-forward) ---------- */
 function nearestIndex(list, value) {
   return list.reduce((best, v, i) => (Math.abs(v - value) < Math.abs(list[best] - value) ? i : best), 0);
 }
-function gridFor(rows, oiPoints, frame) {
-  const p = state.quantParams;
-  const grid = HEAT_BB.map(bbPeriod => {
-    const params = { ...p, bbPeriod },
-      series = quantSeries(rows, params, oiPoints, frame);
-    return HEAT_VOL.map(volExpansion => {
-      const r = simulateStrategy(rows, series, true, { ...params, volExpansion }, frame);
+// The grid is scanned on the in-sample part only. The best in-sample cell and the current parameters are then
+// replayed on the held-out tail, which is the honest estimate of how a parameter choice would have done.
+function gridFor(rows, oiPoints, frame, symbol, params = state.quantParams) {
+  const p = params,
+    slippage = slippageFor(symbol),
+    split = WARMUP_BARS + Math.floor((rows.length - WARMUP_BARS) * WALK_FORWARD_SPLIT),
+    inSample = { to: split, slippage },
+    outSample = { from: split, slippage },
+    seriesByBb = new Map();
+  const seriesFor = bbPeriod => {
+    if (!seriesByBb.has(bbPeriod)) seriesByBb.set(bbPeriod, quantSeries(rows, { ...p, bbPeriod }, oiPoints, frame));
+    return seriesByBb.get(bbPeriod);
+  };
+  const grid = HEAT_BB.map(bbPeriod =>
+    HEAT_VOL.map(volExpansion => {
+      const r = simulateStrategy(rows, seriesFor(bbPeriod), true, { ...p, bbPeriod, volExpansion }, frame, inSample);
       return { returnPct: r.returnPct, sharpe: r.sharpe, maxDrawdown: r.maxDrawdown, trades: r.trades };
-    });
-  });
-  const current = simulateStrategy(rows, quantSeries(rows, p, oiPoints, frame), true, p, frame);
-  return { grid, current, bars: rows.length };
+    }),
+  );
+  // Best in-sample cell, preferring cells with enough trades to mean anything.
+  let best = null;
+  grid.forEach((row, r) =>
+    row.forEach((cell, c) => {
+      const score = (cell.trades >= 3 ? 1e6 : 0) + cell.returnPct;
+      if (!best || score > best.score) best = { r, c, score, cell };
+    }),
+  );
+  const bestParams = { ...p, bbPeriod: HEAT_BB[best.r], volExpansion: HEAT_VOL[best.c] };
+  const currentSeries = quantSeries(rows, p, oiPoints, frame);
+  const current = simulateStrategy(rows, currentSeries, true, p, frame, inSample);
+  const currentOos = simulateStrategy(rows, currentSeries, true, p, frame, outSample);
+  const bestOos = simulateStrategy(rows, seriesFor(bestParams.bbPeriod), true, bestParams, frame, outSample);
+  return {
+    grid,
+    current,
+    currentOos,
+    best: { bbPeriod: bestParams.bbPeriod, volExpansion: bestParams.volExpansion, inSample: best.cell, oos: bestOos },
+    bars: rows.length,
+    inBars: split - WARMUP_BARS,
+    outBars: rows.length - split,
+  };
 }
-function robustness(result) {
+function robustness(result, params = state.quantParams) {
   const cells = result.grid.flat(),
     rets = cells.map(c => c.returnPct).sort((a, b) => a - b);
   const median = rets[Math.floor(rets.length / 2)],
     posShare = cells.filter(c => c.returnPct > 0).length / cells.length;
-  const r0 = nearestIndex(HEAT_BB, state.quantParams.bbPeriod),
-    c0 = nearestIndex(HEAT_VOL, state.quantParams.volExpansion);
+  const r0 = nearestIndex(HEAT_BB, params.bbPeriod),
+    c0 = nearestIndex(HEAT_VOL, params.volExpansion);
   const hood = [];
   for (let r = r0 - 1; r <= r0 + 1; r++)
     for (let c = c0 - 1; c <= c0 + 1; c++) if (result.grid[r]?.[c]) hood.push(result.grid[r][c].returnPct);
   const hoodMean = hood.reduce((s, v) => s + v, 0) / hood.length,
-    cur = result.current;
+    cur = result.current,
+    oos = result.currentOos;
   let verdict = ['一般', 'neutral'];
   if (cur.trades < 3) verdict = ['样本不足', 'muted'];
   else if (posShare >= 0.6 && hoodMean > 0) verdict = ['稳健', 'good'];
@@ -299,6 +369,9 @@ function robustness(result) {
   else if (cur.returnPct >= 2 && (posShare < 0.4 || hoodMean < cur.returnPct * 0.4))
     verdict = ['孤峰 · 过拟合风险', 'risk'];
   else if (posShare < 0.3) verdict = ['无优势', 'bad'];
+  // A smooth in-sample surface means little if the held-out tail loses money or trails simply holding.
+  if (verdict[1] === 'good' && oos && oos.trades >= 1 && oos.returnPct < Math.min(0, oos.benchmark.returnPct))
+    verdict = ['样本外失效', 'risk'];
   return { median, posShare, hoodMean, verdict };
 }
 function heatColor(value, maxAbs, diverging) {
@@ -327,7 +400,10 @@ function renderHeatmap() {
         renderHeatmap();
       }),
   );
-  $('heatFrame').textContent = `${heat.frame || state.frame} · 每个标的 ${BACKTEST_BARS} 根 Binance K 线 · 增强策略`;
+  $('heatFrame').textContent = result
+    ? `${heat.frame || state.frame} · 前 70%（${result.inBars} 根）样本内扫描 · 后 30%（${result.outBars} 根）留作样本外验证`
+    : `${heat.frame || state.frame} · 每个标的 ${BACKTEST_BARS} 根 Binance K 线 · 增强策略`;
+  renderWalkForward(result);
   if (!result) {
     $('heatGrid').innerHTML = `<div class="heat-empty">${heat.running ? '正在计算…' : '等待数据'}</div>`;
   } else {
@@ -381,11 +457,11 @@ function renderHeatmap() {
     .map(s => {
       const res = heat.results[s];
       if (!res)
-        return `<tr data-symbol="${s}"><td>${s.replace('USDT', '')}</td><td colspan="5" class="muted">${heat.running ? '计算中…' : '--'}</td></tr>`;
+        return `<tr data-symbol="${s}"><td>${s.replace('USDT', '')}</td><td colspan="6" class="muted">${heat.running ? '计算中…' : '--'}</td></tr>`;
       const rb = robustness(res),
         cur = res.current,
-        signed = v => `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
-      return `<tr data-symbol="${s}" class="${s === heat.selected ? 'active' : ''}"><td>${s.replace('USDT', '')}</td><td>${signed(cur.returnPct)} <small>${cur.trades} 笔</small></td><td>${signed(rb.median)}</td><td>${signed(rb.hoodMean)}</td><td>${Math.round(rb.posShare * 100)}%</td><td><span class="verdict ${rb.verdict[1]}">${rb.verdict[0]}</span></td></tr>`;
+        oos = res.currentOos;
+      return `<tr data-symbol="${s}" class="${s === heat.selected ? 'active' : ''}"><td>${s.replace('USDT', '')}</td><td>${heatPct(cur.returnPct)} <small>${cur.trades} 笔</small></td><td>${heatPct(rb.median)}</td><td>${heatPct(rb.hoodMean)}</td><td>${Math.round(rb.posShare * 100)}%</td><td>${heatPct(oos.returnPct)} <small>持有 ${heatPct(oos.benchmark.returnPct)}</small></td><td><span class="verdict ${rb.verdict[1]}">${rb.verdict[0]}</span></td></tr>`;
     })
     .join('');
   document.querySelectorAll('#heatSummary tr[data-symbol]').forEach(
@@ -395,6 +471,24 @@ function renderHeatmap() {
         renderHeatmap();
       }),
   );
+}
+const heatPct = v => `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
+// One line that answers "would picking the best-looking cell have worked?" for the selected asset.
+function renderWalkForward(result) {
+  const box = $('heatWalk');
+  if (!box) return;
+  if (!result) {
+    box.textContent = '';
+    return;
+  }
+  const b = result.best,
+    tone = v => (v >= 0 ? 'good' : 'bad');
+  box.innerHTML =
+    `<b>Walk-forward</b>` +
+    `<span>样本内最优 BB ${b.bbPeriod} · ${b.volExpansion.toFixed(2)}x：样本内 ${heatPct(b.inSample.returnPct)}` +
+    ` → 样本外 <em class="${tone(b.oos.returnPct)}">${heatPct(b.oos.returnPct)}</em>（${b.oos.trades} 笔）</span>` +
+    `<span>当前参数样本外 <em class="${tone(result.currentOos.returnPct)}">${heatPct(result.currentOos.returnPct)}</em>` +
+    ` · 同期持有 ${heatPct(result.currentOos.benchmark.returnPct)}</span>`;
 }
 function applyHeatParams(bbPeriod, volExpansion) {
   [
@@ -438,7 +532,8 @@ async function runHeatmap() {
     try {
       const data = await loads[symbol];
       if (token !== heat.token) return;
-      if (data.rows.length >= 260) heat.results[symbol] = gridFor(data.rows, data.oiPoints, frame);
+      // Walk-forward needs enough bars after warm-up for both an in-sample and an out-of-sample stretch.
+      if (data.rows.length >= 400) heat.results[symbol] = gridFor(data.rows, data.oiPoints, frame, symbol);
     } catch (error) {
       console.warn('heatmap data unavailable', symbol, error);
     }
@@ -470,3 +565,7 @@ function initHeatmap() {
   };
   renderHeatmap();
 }
+
+// Lets `node --test` load the pure strategy functions; ignored in the browser.
+if (typeof module !== 'undefined')
+  module.exports = { parseKline, aggregate45, zScore, alignDerivatives, quantSeries, simulateStrategy, buyAndHold, gridFor, robustness, slippageFor, HEAT_BB, HEAT_VOL };
