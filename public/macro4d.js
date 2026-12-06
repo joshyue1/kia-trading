@@ -1,4 +1,4 @@
-// 4D telemetry for Kia Trading — Binance only.
+// 4D telemetry for Bluetraders — Binance only.
 //   01 OI (Binance USD-M) + 24h change + account long/short split
 //   02 Perp basis (Binance basis endpoint) + annualised funding + next settlement
 //   03 Leverage crowding: OI / 24h futures turnover, OI z-score (Binance OI history)
@@ -213,12 +213,12 @@ function tickClock() {
 function generatePineV6() {
   const p = state.quantParams;
   return `//@version=6
-strategy("Kia 4D: BB + EMA50/200 + ATR + OI/Flow Gate", overlay = true,
+strategy("Bluetraders 4D: BB + EMA50/200 + ATR + OI/Flow Gate", overlay = true,
      default_qty_type = strategy.percent_of_equity, default_qty_value = 100,
      initial_capital = 10000, commission_type = strategy.commission.percent,
      commission_value = 0.05, slippage = 1)
 
-// === Inputs (synced from Kia Trading tuning panel) ===
+// === Inputs (synced from Bluetraders tuning panel) ===
 bbPeriod   = input.int(${p.bbPeriod}, "BB Period", minval = 2)
 bbStd      = input.float(${p.bbStd.toFixed(1)}, "BB Std Dev", step = 0.1)
 volMult    = input.float(${p.volExpansion.toFixed(2)}, "Volatility Expansion Mult", step = 0.05)
@@ -293,6 +293,28 @@ function initChartInteraction() {
     drawCurrentChart();
   });
   canvas.addEventListener('mouseleave', () => { state.view.hoverIndex = -1; drawCurrentChart(); });
+  // Touch: one finger drags horizontally (pan + crosshair), two fingers pinch to zoom.
+  // CSS sets touch-action: pan-y, so vertical swipes still scroll the page.
+  let touch = null;
+  const barWidth = () => (canvas.getBoundingClientRect().width - 80) / Math.max(1, Math.min(state.candles.length, state.view.visibleBars));
+  const hoverAt = clientX => { state.view.hoverIndex = Math.floor((clientX - canvas.getBoundingClientRect().left - 10) / barWidth()); };
+  canvas.addEventListener('touchstart', e => {
+    if (e.touches.length === 2) touch = { pinch: Math.abs(e.touches[0].clientX - e.touches[1].clientX), bars: state.view.visibleBars };
+    else touch = { x: e.touches[0].clientX, offset: state.view.offsetBars };
+    hoverAt(e.touches[0].clientX); drawCurrentChart();
+  }, { passive: true });
+  canvas.addEventListener('touchmove', e => {
+    if (!touch) return;
+    if (e.touches.length === 2 && touch.pinch) {
+      const spread = Math.abs(e.touches[0].clientX - e.touches[1].clientX) || 1;
+      state.view.visibleBars = Math.round(Math.min(BACKTEST_BARS, Math.max(20, touch.bars * touch.pinch / spread)));
+    } else if (e.touches.length === 1 && touch.x !== undefined) {
+      state.view.offsetBars = Math.max(0, touch.offset + Math.round((e.touches[0].clientX - touch.x) / barWidth()));
+      hoverAt(e.touches[0].clientX);
+    }
+    drawCurrentChart();
+  }, { passive: true });
+  canvas.addEventListener('touchend', e => { if (!e.touches.length) touch = null; }, { passive: true });
   const setMode = mode => {
     state.strategyMode = mode;
     $('enhancedMode').classList.toggle('active', mode === 'enhanced');
@@ -352,7 +374,12 @@ function drawChart(rows, ind) {
   });
   c.fillStyle = '#7893ad';
   const step = Math.max(1, Math.floor(visible.length / 6));
-  for (let i = 0; i < visible.length; i += step) c.fillText(formatBarTime(visible[i].t), x(i) - 18, H - 12);
+  let labelEnd = -Infinity;
+  for (let i = 0; i < visible.length; i += step) {
+    const label = formatBarTime(visible[i].t), w = c.measureText(label).width, lx = Math.min(Math.max(pad.l, x(i) - w / 2), W - pad.r - w);
+    if (lx < labelEnd + 8) continue;
+    c.fillText(label, lx, H - 12); labelEnd = lx + w;
+  }
   const last = visible.at(-1);
   c.fillStyle = last.c >= last.o ? '#43e6a0' : '#ff6b63'; c.fillRect(W - pad.r, y(last.c) - 9, pad.r, 18);
   c.fillStyle = '#06110d'; c.fillText(fmt(last.c, digits), W - pad.r + 6, y(last.c) + 3);

@@ -147,4 +147,4 @@ http.createServer((request, response) => {
   if (request.url.startsWith('/bstream/')) return relayStream(request, response);
   if (request.url === '/api/health') return binanceHealth().then(binance => json(response, 200, {status:'ok', binance}));
   serveStatic(request, response);
-}).listen(port, host, () => console.log(`Kia Trading: http://${host}:${port}`));
+}).listen(port, host, () => console.log(`Bluetraders: http://${host}:${port}`));

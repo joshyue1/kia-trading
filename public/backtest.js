@@ -196,7 +196,12 @@ function renderHeatmap() {
         tip.style.left = `${box.left - host.left + box.width + 6}px`; tip.style.top = `${box.top - host.top}px`;
       };
       cell.onmouseleave = () => { tip.hidden = true; };
-      cell.onclick = () => applyHeatParams(HEAT_BB[cell.dataset.r], HEAT_VOL[cell.dataset.c]);
+      cell.onclick = () => {
+        const touchOnly = matchMedia('(hover: none)').matches, key = `${cell.dataset.r}:${cell.dataset.c}`;
+        if (touchOnly && heat.tapped !== key) { heat.tapped = key; cell.onmouseenter(); tip.querySelector('small').textContent = '再点一次套用这组参数'; return; }
+        heat.tapped = null; tip.hidden = true;
+        applyHeatParams(HEAT_BB[cell.dataset.r], HEAT_VOL[cell.dataset.c]);
+      };
     });
   }
   // cross-asset robustness table
