@@ -119,23 +119,35 @@ async function loadPredictions(){try{const trades=await loadWhaleTrades();const 
 function renderPredictionMarkets(trades){$('predictionMarkets').innerHTML=trades.map(trade=>{const wallet=String(trade.proxyWallet||trade.name||'ANONYMOUS'),side=trade.direction>0?'BULL':'BEAR',time=trade.timestamp?new Date(+trade.timestamp*1000).toLocaleTimeString():'';return`<div class="market-row whale-${side.toLowerCase()}"><div><p>${escapeHtml(trade.title)}</p><small>${escapeHtml(wallet.slice(0,6))}…${escapeHtml(wallet.slice(-4))} · ${escapeHtml(trade.side)} ${escapeHtml(trade.outcome||'')} · ${time}</small></div><strong>${side}</strong><span>$${compact(trade.notional)}</span></div>`}).join('')}
 function escapeHtml(value){const node=document.createElement('div');node.textContent=value;return node.innerHTML}
 function updatePredictionDecision(){if(state.polyScore===null)return;const polyKey=state.polyScore>=62?'bull':state.polyScore<=38?'bear':'neutral';$('polyScore').textContent=state.polyScore;$('polySignal').className=`poly-signal ${polyKey}`;$('polySignal').textContent=dict[state.language][polyKey];if(state.score===null)return;const cross=Math.round(state.score*.75+state.polyScore*.25),key=cross>=65?'bull':cross<=35?'bear':'neutral';$('crossScore').textContent=cross;$('crossSignal').textContent=dict[state.language][key];$('crossSignal').style.color=key==='bull'?'var(--green)':key==='bear'?'var(--red)':'var(--amber)';const aligned=(state.score>=60&&state.polyScore>=60)||(state.score<=40&&state.polyScore<=40),reasons={zh:aligned?'技术面与 Polymarket 大资金方向一致，信号可信度增强。':'技术面与鲸鱼资金方向存在分歧，降低仓位并等待确认。',en:aligned?'Technicals and Polymarket whale flow agree, strengthening confidence.':'Technicals and whale flow diverge; reduce size and await confirmation.',id:aligned?'Teknikal dan arus whale Polymarket searah, meningkatkan keyakinan.':'Teknikal dan arus whale berbeda; kurangi posisi dan tunggu konfirmasi.'};$('crossReason').textContent=reasons[state.language]}
+function applyLiveKline(row,closed){
+  if(state.frame==='45m'){if(closed)loadCandles();return}
+  const last=state.candles.at(-1);
+  if(last?.t===row.t)state.candles[state.candles.length-1]=row;
+  else if(!last||row.t>last.t){state.candles.push(row);state.candles=state.candles.slice(-BACKTEST_BARS)}
+  computeAndRender();$('updatedAt').textContent=new Date().toLocaleTimeString();
+}
+function stopKlineFeed(){state.socket?.close();state.socket=null;clearInterval(state.klinePoll);state.klinePoll=null;clearTimeout(state.klineWatchdog)}
+// Fallback when the network path drops Server-Sent Events (e.g. Cloudflare quick tunnels): poll the last 2 klines.
+function startKlinePolling(symbol,frame){
+  stopKlineFeed();
+  const poll=async()=>{try{const rows=(await getJSON(`${API}/klines?symbol=${symbol}&interval=${frame}&limit=2`)).map(parseKline);if(symbol!==state.symbol)return;$('connectionText').textContent='LIVE · POLL';setDiagnostic('websocket','online','3s',`${symbol} ${frame} K 线轮询（当前网络不支持推送）`);const prev=state.candles.at(-1)?.t;rows.forEach(row=>applyLiveKline(row,prev!==undefined&&row.t>prev))}catch{}};
+  poll();state.klinePoll=setInterval(poll,3000);
+}
 function connectSocket(){
-  state.socket?.close();
+  stopKlineFeed();
   const symbol=state.symbol,frame=supported.has(state.frame)?state.frame:state.frame==='45m'?'15m':'1m',started=performance.now();
   const stream=new EventSource(`/bstream/kline?symbol=${symbol}&interval=${frame}`);
   state.socket=stream;
   let first=true;
+  state.klineWatchdog=setTimeout(()=>{if(first&&stream===state.socket)startKlinePolling(symbol,frame)},8000);
   stream.onmessage=e=>{
     if(stream!==state.socket)return;
-    if(first){first=false;$('connectionText').textContent='LIVE';setDiagnostic('websocket','online',`${Math.round(performance.now()-started)}ms`,`${symbol} kline_${frame}（服务器中转）`)}
-    const k=JSON.parse(e.data).k,row={t:k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.v,q:+k.q,tb:+k.Q};
-    if(state.frame==='45m'){if(k.x)loadCandles()}
-    else{const last=state.candles.at(-1);if(last?.t===row.t)state.candles[state.candles.length-1]=row;else if(!last||row.t>last.t){state.candles.push(row);state.candles=state.candles.slice(-BACKTEST_BARS)}computeAndRender()}
-    $('updatedAt').textContent=new Date().toLocaleTimeString();
+    if(first){first=false;clearTimeout(state.klineWatchdog);$('connectionText').textContent='LIVE';setDiagnostic('websocket','online',`${Math.round(performance.now()-started)}ms`,`${symbol} kline_${frame}（服务器中转）`)}
+    const k=JSON.parse(e.data).k;
+    applyLiveKline({t:k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.v,q:+k.q,tb:+k.Q},k.x);
   };
-  stream.onerror=()=>{if(stream===state.socket){$('connectionText').textContent='RECONNECTING';setDiagnostic('websocket','offline','ERR','K 线推送中断，浏览器会自动重连')}};
+  stream.onerror=()=>{if(stream===state.socket&&!first){$('connectionText').textContent='RECONNECTING';setDiagnostic('websocket','offline','ERR','K 线推送中断，浏览器会自动重连')}};
 }
-
 function initHeaderTools(){
   const open=id=>{$(id).hidden=false},close=id=>{$(id).hidden=true};
   $('diagnosticsBtn').onclick=()=>{renderDiagnostics();open('diagnosticsModal')};

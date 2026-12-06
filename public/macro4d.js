@@ -92,26 +92,50 @@ async function loadFrameDerivatives() {
 function currentOIPoints() { return macro.frameOI?.symbol === state.symbol && macro.frameOI.frame === state.frame ? macro.frameOI.points : []; }
 
 /* ---------- live tick CVD (server-relayed Binance aggTrade, 250 ms buckets) ---------- */
+// Some proxies (e.g. Cloudflare quick tunnels) don't pass Server-Sent Events. If no event arrives
+// within 8 s, fall back to polling recent aggTrades through the REST relay every 2 s.
+function paintTick(price) {
+  const now = performance.now();
+  if (now - macro.lastTickPaint < 200) return;
+  macro.lastTickPaint = now;
+  $('liveSpotPill').textContent = `${baseAsset()} $${fmt(price, price > 1000 ? 2 : price > 1 ? 3 : 5)}`;
+  $('liveCvdPill').textContent = `Tick CVD ${signedUsd(macro.cvd)}`;
+  $('liveCvdPill').className = `live-chip ${macro.cvd >= 0 ? 'up' : 'down'}`;
+}
+function stopTickFeed() { macro.tickStream?.close(); macro.tickStream = null; clearInterval(macro.tickPoll); macro.tickPoll = null; clearTimeout(macro.tickWatchdog); }
+function startTickPolling(symbol) {
+  stopTickFeed();
+  let lastId = null;
+  const poll = async () => {
+    try {
+      const trades = await getJSON(`${FAPI}/aggTrades?symbol=${symbol}&limit=500`);
+      if (symbol !== state.symbol || !trades.length) return;
+      const fresh = lastId === null ? trades.slice(-50) : trades.filter(t => t.a > lastId);
+      lastId = trades.at(-1).a;
+      fresh.forEach(t => { macro.cvd += (t.m ? -1 : 1) * +t.p * +t.q; });
+      setDiagnostic('tick', 'online', '2s', `Binance 永续 aggTrade 轮询 · ${symbol}（当前网络不支持推送）`);
+      macro.lastTickPaint = 0; paintTick(+trades.at(-1).p);
+    } catch { /* getJSON already marked the diagnostic offline */ }
+  };
+  poll();
+  macro.tickPoll = setInterval(poll, 2000);
+}
 function connectTickFeed() {
-  macro.tickStream?.close();
+  stopTickFeed();
   macro.cvd = 0;
   const symbol = state.symbol, started = performance.now();
   const stream = new EventSource(`/bstream/trades?symbol=${symbol}`);
   macro.tickStream = stream;
   let first = true;
+  macro.tickWatchdog = setTimeout(() => { if (first && symbol === state.symbol) startTickPolling(symbol); }, 8000);
   stream.onmessage = e => {
     if (symbol !== state.symbol) return;
     const t = JSON.parse(e.data);
-    if (first) { first = false; setDiagnostic('tick', 'online', `${Math.round(performance.now() - started)}ms`, `${t.src === 'binance-spot' ? 'Binance 现货' : 'Binance 永续'} aggTrade · ${symbol}`); }
+    if (first) { first = false; clearTimeout(macro.tickWatchdog); setDiagnostic('tick', 'online', `${Math.round(performance.now() - started)}ms`, `${t.src === 'binance-spot' ? 'Binance 现货' : 'Binance 永续'} aggTrade · ${symbol}`); }
     macro.cvd += t.b - t.s;
-    const now = performance.now();
-    if (now - macro.lastTickPaint < 200) return;
-    macro.lastTickPaint = now;
-    $('liveSpotPill').textContent = `${baseAsset()} $${fmt(t.p, t.p > 1000 ? 2 : t.p > 1 ? 3 : 5)}`;
-    $('liveCvdPill').textContent = `Tick CVD ${signedUsd(macro.cvd)}`;
-    $('liveCvdPill').className = `live-chip ${macro.cvd >= 0 ? 'up' : 'down'}`;
+    paintTick(t.p);
   };
-  stream.onerror = () => setDiagnostic('tick', 'offline', 'ERR', '逐笔推送中断，浏览器会自动重连');
+  stream.onerror = () => { if (!first) setDiagnostic('tick', 'offline', 'ERR', '逐笔推送中断，浏览器会自动重连'); };
 }
 
 /* ---------- 4D KPI ribbon ---------- */

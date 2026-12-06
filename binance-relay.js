@@ -9,7 +9,7 @@ const SYMBOLS = new Set(['BTC','ETH','SUI','SOL','ZEC','NEAR','XRP','BNB','HYPE'
 const INTERVALS = new Set(['1s','1m','3m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d','3d','1w','1M']);
 const UPSTREAM = {
   spot: { base: 'https://api.binance.com/api/v3', endpoints: { klines: 2000, 'ticker/24hr': 4000, depth: 1500, 'ticker/price': 2000 } },
-  fapi: { base: 'https://fapi.binance.com/fapi/v1', endpoints: { openInterest: 5000, premiumIndex: 4000, 'ticker/24hr': 5000, fundingRate: 300000, fundingInfo: 3600000, klines: 3000 } },
+  fapi: { base: 'https://fapi.binance.com/fapi/v1', endpoints: { openInterest: 5000, premiumIndex: 4000, 'ticker/24hr': 5000, fundingRate: 300000, fundingInfo: 3600000, klines: 3000, aggTrades: 1000 } },
   fdata: { base: 'https://fapi.binance.com/futures/data', endpoints: { openInterestHist: 60000, globalLongShortAccountRatio: 60000, topLongShortPositionRatio: 60000, takerlongshortRatio: 60000, basis: 60000 } },
 };
 
