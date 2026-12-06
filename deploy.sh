@@ -13,5 +13,5 @@ ssh -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes "root@$HOST" '
   sleep 2
   systemctl is-active bluetraders
   sudo -u bluetraders git log --oneline -1
-  curl -s localhost/api/health; echo
+  curl -s 127.0.0.1:4173/api/health; echo
 '

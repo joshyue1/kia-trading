@@ -52,7 +52,11 @@ BTC / ETH 实时市场情报面板，包含 K 线、布林带、EMA 200、未平
 
 ## 线上地址
 
-香港服务器：http://185.116.89.115 （systemd 服务 `bluetraders`，代码在 `/opt/bluetraders/app`，以低权限用户 `bluetraders` 运行，崩溃 3 秒后自动重启，开机自启）。
+香港服务器：**https://185.116.89.115**（http 自动跳转到 https）。
+
+- Caddy 监听 80/443，用 Let's Encrypt 短期 IP 证书（约 6 天有效，Caddy 自动续期），反向代理到 `127.0.0.1:4173`
+- Node 以 systemd 服务 `bluetraders` 运行，低权限用户 `bluetraders`，代码在 `/opt/bluetraders/app`，崩溃 3 秒后自动重启，开机自启；`TRUST_PROXY=1`，客户端 IP 取自 Caddy 追加的 X-Forwarded-For
+- SSH 只用密钥登录：`ssh -i ~/.ssh/bluetraders_hk root@185.116.89.115`
 
 更新线上版本：先 `git push`，再运行 `./deploy.sh`（服务器拉取最新代码、跑测试，测试通过才重启）。
 
