@@ -23,7 +23,29 @@ Object.assign(dict.id,{secondaryWatch:'DAFTAR PANTAU SEKUNDER',predictionDecisio
 function translate(lang){ state.language=lang; document.documentElement.lang=lang; document.querySelectorAll('[data-i18n]').forEach(el=>{const value=dict[lang][el.dataset.i18n];if(value)el.innerHTML=value}); if(state.score!==null) updateSignalUI(state.score); }
 function diagnosticKey(url){if(url.startsWith(API))return'spot';if(url.startsWith(FAPI)||url.startsWith(FDAPI))return'futures';if(url.includes('/api/strategy/ibit'))return'ibit';if(url.includes('/api/strategy/polymarket-pairs'))return'prediction';return null}
 function setDiagnostic(key,status,latency,detail){if(!state.diagnostics[key])return;Object.assign(state.diagnostics[key],{status,latency,detail:detail||state.diagnostics[key].detail});renderDiagnostics()}
-async function getJSON(url){const started=performance.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000),key=diagnosticKey(url);try{const res=await fetch(url,{signal:controller.signal});if(!res.ok)throw new Error(`${res.status}`);const data=await res.json(),elapsed=Math.round(performance.now()-started);$('latency').textContent=`${elapsed} ms`;if(key)setDiagnostic(key,'online',`${elapsed}ms`);return data}catch(error){if(key)setDiagnostic(key,'offline','ERR',error.name==='AbortError'?'请求超时':`HTTP/网络错误 ${error.message}`);throw error}finally{clearTimeout(timer)}}
+// Binance requests made in the same moment are merged into one POST /bapi/batch round trip.
+// Behind slow tunnels / HTTP/1.1 (6 connections per host, 2 held by live streams) dozens of
+// separate requests would queue past their timeout.
+const batchQueue=[];let batchTimer=null;
+function flushBatch(){
+  batchTimer=null;
+  const items=batchQueue.splice(0,60);
+  if(batchQueue.length)batchTimer=setTimeout(flushBatch,0);
+  const started=performance.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+  fetch('/bapi/batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(items.map(item=>item.url)),signal:controller.signal})
+    .then(res=>{if(!res.ok)throw new Error(`${res.status}`);return res.json()})
+    .then(results=>{
+      const elapsed=Math.round(performance.now()-started);$('latency').textContent=`${elapsed} ms`;
+      results.forEach((result,index)=>{const item=items[index],key=diagnosticKey(item.url);if(result.status===200){if(key)setDiagnostic(key,'online',`${elapsed}ms`);item.resolve(result.body)}else{if(key)setDiagnostic(key,'offline','ERR',`HTTP ${result.status}`);item.reject(new Error(`${result.status}`))}});
+    })
+    .catch(error=>items.forEach(item=>{const key=diagnosticKey(item.url);if(key)setDiagnostic(key,'offline','ERR',error.name==='AbortError'?'请求超时':`网络错误 ${error.message}`);item.reject(error)}))
+    .finally(()=>clearTimeout(timer));
+}
+function getJSON(url){
+  if(!url.startsWith('/bapi/'))return fetchDirectJSON(url);
+  return new Promise((resolve,reject)=>{batchQueue.push({url,resolve,reject});if(!batchTimer)batchTimer=setTimeout(flushBatch,20)});
+}
+async function fetchDirectJSON(url){const started=performance.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000),key=diagnosticKey(url);try{const res=await fetch(url,{signal:controller.signal});if(!res.ok)throw new Error(`${res.status}`);const data=await res.json(),elapsed=Math.round(performance.now()-started);$('latency').textContent=`${elapsed} ms`;if(key)setDiagnostic(key,'online',`${elapsed}ms`);return data}catch(error){if(key)setDiagnostic(key,'offline','ERR',error.name==='AbortError'?'请求超时':`HTTP/网络错误 ${error.message}`);throw error}finally{clearTimeout(timer)}}
 async function loadCandles(){ $('chartLoading').style.display='grid'; loadFrameDerivatives(); const symbol=state.symbol,frame=state.frame; try{ const rows=await fetchKlines(symbol,frame,BACKTEST_BARS); if(symbol!==state.symbol||frame!==state.frame)return; state.candles=rows; computeAndRender(); $('connectionText').textContent='LIVE'; }catch(e){ $('chartLoading').textContent='DATA SOURCE UNAVAILABLE · RETRYING'; $('connectionText').textContent='RETRYING'; setTimeout(loadCandles,5000); }finally{if(state.candles.length)$('chartLoading').style.display='none'} if(heat.frame!==state.frame)scheduleHeatmap(300) }
 async function loadMarket(){ try{ const settled=await Promise.allSettled(allSymbols.map(s=>getJSON(`${API}/ticker/24hr?symbol=${s}`))); settled.forEach(result=>{if(result.status!=='fulfilled')return;const t=result.value;state.ticker[t.symbol]=t;if(t.symbol==='BTCUSDT'||t.symbol==='ETHUSDT'){const pre=t.symbol==='BTCUSDT'?'btc':'eth';$(`${pre}Price`).textContent=`$${fmt(+t.lastPrice,+t.lastPrice>1000?0:2)}`;$(`${pre}Change`).textContent=`${+t.priceChangePercent>=0?'+':''}${fmt(t.priceChangePercent)}%`;$(`${pre}Change`).style.color=+t.priceChangePercent>=0?'var(--green)':'var(--red)'}});renderWatchlist();$('updatedAt').textContent=new Date().toLocaleTimeString(); }catch(e){} }
 async function loadDerivatives(){ try{ const s=state.symbol; const [oi,premium,ratio,taker,top]=await Promise.all([getJSON(`${FAPI}/openInterest?symbol=${s}`),getJSON(`${FAPI}/premiumIndex?symbol=${s}`),getJSON(`${FDAPI}/globalLongShortAccountRatio?symbol=${s}&period=5m&limit=2`),getJSON(`${FDAPI}/takerlongshortRatio?symbol=${s}&period=5m&limit=2`),getJSON(`${FDAPI}/topLongShortPositionRatio?symbol=${s}&period=5m&limit=1`)]); const price=+(state.ticker[s]?.lastPrice||premium.markPrice); const oiUsd=+oi.openInterest*price; const old=state.derivatives.oiUsd||oiUsd; state.derivatives={oiUsd,funding:+premium.lastFundingRate,ratio:+ratio.at(-1).longShortRatio,taker:+taker.at(-1).buySellRatio,topRatio:+top.at(-1)?.longShortRatio,topLong:+top.at(-1)?.longAccount,oiDelta:(oiUsd-old)/old*100}; updateMetrics(); computeAndRender(); if(Object.keys(state.radarRows).length)renderMtfRadar(); }catch(e){ console.warn('Derivatives source unavailable',e); } }

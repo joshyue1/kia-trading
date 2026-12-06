@@ -13,11 +13,18 @@ const UPSTREAM = {
   fdata: { base: 'https://fapi.binance.com/futures/data', endpoints: { openInterestHist: 60000, globalLongShortAccountRatio: 60000, topLongShortPositionRatio: 60000, takerlongshortRatio: 60000, basis: 60000 } },
 };
 
+const zlib = require('zlib');
 const cache = new Map();
 const inflight = new Map();
 
-function send(response, status, body, maxAge = 0) {
-  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': maxAge ? `public, max-age=${Math.floor(maxAge / 1000)}` : 'no-store' });
+function send(response, status, body, maxAge = 0, request = null) {
+  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': maxAge ? `public, max-age=${Math.floor(maxAge / 1000)}` : 'no-store', Vary: 'Accept-Encoding' };
+  // Kline JSON compresses ~5-8x; this matters a lot on slow links between visitors and the server.
+  if (request && body.length > 1024 && /\bgzip\b/.test(request.headers['accept-encoding'] || '')) {
+    headers['Content-Encoding'] = 'gzip';
+    body = zlib.gzipSync(body, { level: 6 });
+  }
+  response.writeHead(status, headers);
   response.end(body);
 }
 
@@ -26,18 +33,19 @@ async function fetchUpstream(url) {
   return { status: res.status, body: await res.text() };
 }
 
-async function relayRest(request, response) {
-  const incoming = new URL(request.url, 'http://local');
-  const [, , venue, ...rest] = incoming.pathname.split('/');
-  const endpoint = rest.join('/'), upstream = UPSTREAM[venue], ttl = upstream?.endpoints[endpoint];
-  if (!ttl) return send(response, 404, JSON.stringify({ error: 'Endpoint not relayed' }));
+// Resolve one relayed path such as "/bapi/spot/klines?symbol=BTCUSDT&interval=1h" -> { status, body, ttl }.
+async function resolve(pathWithQuery) {
+  const incoming = new URL(pathWithQuery, 'http://local');
+  const [, prefix, venue, ...rest] = incoming.pathname.split('/');
+  const endpoint = rest.join('/'), upstream = prefix === 'bapi' ? UPSTREAM[venue] : null, ttl = upstream?.endpoints[endpoint];
+  if (!ttl) return { status: 404, body: JSON.stringify({ error: 'Endpoint not relayed' }), ttl: 0 };
   const symbol = incoming.searchParams.get('symbol') || incoming.searchParams.get('pair');
-  if (symbol && !SYMBOLS.has(symbol)) return send(response, 400, JSON.stringify({ error: 'Symbol not allowed' }));
+  if (symbol && !SYMBOLS.has(symbol)) return { status: 400, body: JSON.stringify({ error: 'Symbol not allowed' }), ttl: 0 };
   // Historical pages (explicit endTime) never change, so they can be cached for much longer.
   const effectiveTtl = incoming.searchParams.has('endTime') ? 600000 : ttl;
   const url = `${upstream.base}/${endpoint}${incoming.search}`;
   const hit = cache.get(url);
-  if (hit && Date.now() - hit.at < effectiveTtl) return send(response, hit.status, hit.body, hit.status === 200 ? effectiveTtl : 0);
+  if (hit && Date.now() - hit.at < effectiveTtl) return { status: hit.status, body: hit.body, ttl: effectiveTtl };
   try {
     if (!inflight.has(url)) inflight.set(url, fetchUpstream(url).finally(() => inflight.delete(url)));
     const result = await inflight.get(url);
@@ -45,10 +53,36 @@ async function relayRest(request, response) {
       cache.set(url, { ...result, at: Date.now() });
       if (cache.size > 2000) cache.delete(cache.keys().next().value);
     }
-    send(response, result.status, result.body, result.status === 200 ? effectiveTtl : 0);
+    return { ...result, ttl: result.status === 200 ? effectiveTtl : 0 };
   } catch (error) {
-    send(response, 502, JSON.stringify({ error: 'Binance unreachable', detail: error.message }));
+    return { status: 502, body: JSON.stringify({ error: 'Binance unreachable', detail: error.message }), ttl: 0 };
   }
+}
+
+async function relayRest(request, response) {
+  if (request.url === '/bapi/batch') return relayBatch(request, response);
+  const result = await resolve(request.url);
+  send(response, result.status, result.body, result.ttl, request);
+}
+
+// POST /bapi/batch  body: ["/bapi/spot/...", ...]  ->  [{ status, body }, ...]
+// Lets the browser fetch dozens of endpoints in one round trip, which matters behind slow tunnels
+// and HTTP/1.1 proxies where the per-host connection limit would otherwise queue requests.
+const MAX_BATCH = 60;
+function relayBatch(request, response) {
+  if (request.method !== 'POST') return send(response, 405, JSON.stringify({ error: 'POST only' }));
+  let raw = '';
+  request.setEncoding('utf8');
+  request.on('data', chunk => { raw += chunk; if (raw.length > 64 * 1024) request.destroy(); });
+  request.on('end', async () => {
+    let paths;
+    try { paths = JSON.parse(raw); } catch { return send(response, 400, JSON.stringify({ error: 'Invalid JSON' })); }
+    if (!Array.isArray(paths) || paths.length > MAX_BATCH || !paths.every(p => typeof p === 'string' && p.startsWith('/bapi/'))) return send(response, 400, JSON.stringify({ error: `Expected up to ${MAX_BATCH} /bapi/ paths` }));
+    const results = await Promise.all(paths.map(resolve));
+    // Bodies are already JSON text; splice them in without re-parsing. Error bodies may be HTML, so quote those.
+    const jsonBody = r => { if (r.status === 200) return r.body; try { JSON.parse(r.body); return r.body; } catch { return JSON.stringify(String(r.body || '').slice(0, 300)); } };
+    send(response, 200, `[${results.map(r => `{"status":${r.status},"body":${jsonBody(r)}}`).join(',')}]`, 0, request);
+  });
 }
 
 /* ---------- shared upstream sockets fanned out over SSE ---------- */

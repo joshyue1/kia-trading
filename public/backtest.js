@@ -217,14 +217,17 @@ async function runHeatmap() {
   $('heatStatus').textContent = '计算中 0/11';
   renderHeatmap();
   let done = 0;
-  for (const symbol of [heat.selected, ...allSymbols.filter(s => s !== heat.selected)]) {
-    const key = `${symbol}:${frame}`;
+  const order = [heat.selected, ...allSymbols.filter(s => s !== heat.selected)];
+  // Fetch every asset at once so the requests share batched round trips; compute one asset at a time.
+  const loads = Object.fromEntries(order.map(symbol => {
+    const key = `${symbol}:${frame}`, cached = heat.cache.get(key);
+    if (cached && Date.now() - cached.at <= 300000) return [symbol, Promise.resolve(cached)];
+    return [symbol, Promise.all([fetchKlines(symbol, frame, BACKTEST_BARS), fetchOIPoints(symbol, frame)])
+      .then(([rows, oiPoints]) => { const data = { rows, oiPoints, at: Date.now() }; heat.cache.set(key, data); return data; })];
+  }));
+  for (const symbol of order) {
     try {
-      let data = heat.cache.get(key);
-      if (!data || Date.now() - data.at > 300000) {
-        const [rows, oiPoints] = await Promise.all([fetchKlines(symbol, frame, BACKTEST_BARS), fetchOIPoints(symbol, frame)]);
-        data = { rows, oiPoints, at: Date.now() }; heat.cache.set(key, data);
-      }
+      const data = await loads[symbol];
       if (token !== heat.token) return;
       if (data.rows.length >= 260) heat.results[symbol] = gridFor(data.rows, data.oiPoints, frame);
     } catch (error) { console.warn('heatmap data unavailable', symbol, error); }
