@@ -51,7 +51,8 @@ async function fetchKlines(symbol, frame, count) {
   let rows = [],
     endTime = null;
   while (rows.length < need) {
-    const limit = Math.min(1000, need - rows.length);
+    // Always ask for full 1000-bar pages: the relay only accepts a fixed set of limits so its cache stays effective.
+    const limit = 1000;
     const page = await getJSON(
       `${API}/klines?symbol=${symbol}&interval=${interval}&limit=${limit}${endTime ? `&endTime=${endTime}` : ''}`,
     );

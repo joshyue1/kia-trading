@@ -227,7 +227,7 @@ const batchQueue = [];
 let batchTimer = null;
 function flushBatch() {
   batchTimer = null;
-  const items = batchQueue.splice(0, 60);
+  const items = batchQueue.splice(0, 25); // server accepts at most 25 paths per batch
   if (batchQueue.length) batchTimer = setTimeout(flushBatch, 0);
   const started = performance.now(),
     controller = new AbortController(),
@@ -1171,12 +1171,8 @@ function tradeDirection(title, outcome, side) {
   return String(side).toUpperCase() === 'SELL' ? -direction : direction;
 }
 async function loadWhaleTrades() {
-  try {
-    return await getJSON('https://data-api.polymarket.com/trades?limit=500&takerOnly=true');
-  } catch (directError) {
-    console.warn('Polymarket direct connection failed; trying local proxy', directError);
-    return getJSON('/api/polymarket/trades?limit=500');
-  }
+  // Always via the server: the page's CSP only allows same-origin requests, and the server caches it for 15 s.
+  return getJSON('/api/polymarket/trades');
 }
 async function loadPredictions() {
   try {
