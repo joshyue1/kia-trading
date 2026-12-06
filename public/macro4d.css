@@ -525,3 +525,77 @@
 .heat-walk em.bad {
   color: var(--red);
 }
+/* radar: per-card score meter and the 0-100 band legend */
+.mtf-meter {
+  display: block;
+  position: relative;
+  height: 3px;
+  margin: 6px 2px 0;
+  background: #1c3856;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.mtf-meter > i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+}
+.mtf-scale {
+  margin-top: 10px;
+}
+.mtf-scale-bar {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 3px;
+}
+.mtf-band {
+  padding: 6px 4px 7px;
+  border-top: 3px solid var(--line);
+  background: #08182b;
+  text-align: center;
+  font-family: var(--mono);
+  cursor: help;
+}
+.mtf-band b {
+  display: block;
+  font-size: 9px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.mtf-band span {
+  display: block;
+  margin-top: 3px;
+  font-size: 10px;
+  color: var(--text);
+}
+.mtf-band em {
+  display: block;
+  margin-top: 2px;
+  font-size: 8px;
+  font-style: normal;
+  color: var(--muted);
+}
+.mtf-band.active {
+  background: #0d2945;
+  outline: 1px solid var(--lime);
+}
+.bear3 { --tone: #ff6f7d; }
+.bear2 { --tone: #e9878f; }
+.bear1 { --tone: #c9a0a6; }
+.flat { --tone: #f5bd57; }
+.bull1 { --tone: #8fd4b9; }
+.bull2 { --tone: #5fd6aa; }
+.bull3 { --tone: #3dd6a0; }
+.mtf-band { border-top-color: var(--tone); }
+.mtf-meter > i { background: var(--tone); }
+.mtf-scale-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+@media (max-width: 700px) {
+  .mtf-scale-bar {
+    grid-template-columns: repeat(5, 1fr);
+  }
+}

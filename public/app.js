@@ -551,6 +551,63 @@ function analyzeTimeframe(rows) {
   return { key, label, score, detail };
 }
 const radarFrames = ['1s', '1m', '5m', '15m', '30m', '45m', '1h', '2h', '4h', '1d', '1w', '1M'];
+// What each 10-point band of a radar score means. Thresholds mirror analyzeTimeframe():
+// <=40 sell, >=60 buy, <=28 / >=72 become strong only together with a band break and expanding width.
+const RADAR_BANDS = [
+  {
+    tone: 'bear3',
+    name: '极度空头',
+    signal: '卖出 / 强卖',
+    desc: '各项技术条件几乎全部偏空，衍生品环境也偏空；若同时跌破布林下轨且带宽扩张即为强卖',
+  },
+  {
+    tone: 'bear3',
+    name: '强势空头',
+    signal: '卖出 / 强卖',
+    desc: '价格在 EMA50、EMA200 之下且均线空头排列；跌破下轨并扩张时为强卖',
+  },
+  {
+    tone: 'bear2',
+    name: '空头',
+    signal: '卖出（≤28 可升级强卖）',
+    desc: '空头结构确立；28 分及以下且跌破下轨、带宽扩张时为强卖',
+  },
+  { tone: 'bear1', name: '偏空', signal: '卖出', desc: '空头条件占优但未全面确认，40 分及以下即给出卖出' },
+  { tone: 'flat', name: '中性偏空', signal: '观望', desc: '多空条件互相抵消，略偏空，不给方向信号' },
+  { tone: 'flat', name: '中性偏多', signal: '观望', desc: '多空条件互相抵消，略偏多，不给方向信号' },
+  { tone: 'bull1', name: '偏多', signal: '买入', desc: '多头条件占优，60 分及以上即给出买入' },
+  {
+    tone: 'bull2',
+    name: '多头',
+    signal: '买入（≥72 可升级强买）',
+    desc: '多头结构确立；72 分及以上且突破上轨、带宽扩张时为强买',
+  },
+  {
+    tone: 'bull3',
+    name: '强势多头',
+    signal: '买入 / 强买',
+    desc: '价格在 EMA50、EMA200 之上且均线多头排列；突破上轨并扩张时为强买',
+  },
+  {
+    tone: 'bull3',
+    name: '极度多头',
+    signal: '买入 / 强买',
+    desc: '各项条件几乎全部偏多；注意可能已过热，追高风险上升',
+  },
+];
+const radarBand = score => RADAR_BANDS[Math.min(9, Math.max(0, Math.floor(score / 10)))];
+function renderRadarScale(activeScore) {
+  const box = $('mtfScale');
+  if (!box) return;
+  const active = Number.isFinite(activeScore) ? Math.min(9, Math.max(0, Math.floor(activeScore / 10))) : -1;
+  box.innerHTML =
+    `<div class="mtf-scale-bar">${RADAR_BANDS.map(
+      (band, i) =>
+        `<div class="mtf-band ${band.tone}${i === active ? ' active' : ''}" title="${i * 10}–${i * 10 + 10} 分 · ${band.name} · ${band.signal}：${band.desc}"><b>${i * 10}–${i * 10 + 10}</b><span>${band.name}</span><em>${band.signal}</em></div>`,
+    ).join('')}</div>` +
+    `<p class="mtf-scale-note">分数 = 技术面 72%（基准 50：价格 vs EMA200 ±12、EMA50 vs EMA200 ±14、价格 vs EMA50 ±9、价格 vs 布林中轨 ±7、突破上轨 +12 / 跌破下轨 −12、带宽扩张 ±6）+ 市场环境 28%（综合评分经 OI、资金费率、多空比、主动买卖比修正）。` +
+    `右上角「共振强度」= 50% + 各周期偏离 50 分的加权平均（大周期权重更高）：50–55% 各周期分歧，55–65% 轻度一致，65–80% 明显一致，80% 以上高度一致；前面的多头 / 空头表示一致的方向。${active >= 0 ? `高亮格 = 主图周期 ${state.frame} 当前所在区间。` : ''}</p>`;
+}
 function renderMtfRadar() {
   const cards = radarFrames.map(frame =>
     state.radarRows[frame]?.length
@@ -560,7 +617,7 @@ function renderMtfRadar() {
   $('mtfRadar').innerHTML = cards
     .map(
       card =>
-        `<button class="mtf-card ${card.key} ${card.frame === state.frame ? 'active' : ''}" data-frame="${card.frame}" title="EMA50/EMA200 + Bollinger 72% · OI/费率/多空比/资金流/波动率/成本 28%"><b>${card.frame}</b><strong>${card.label}</strong><small>${card.detail}</small></button>`,
+        `<button class="mtf-card ${card.key} ${card.frame === state.frame ? 'active' : ''}" data-frame="${card.frame}" title="${card.frame} 评分 ${card.score}：${radarBand(card.score).name} · ${radarBand(card.score).signal}"><b>${card.frame}</b><strong>${card.label}</strong><small>${card.detail}</small><i class="mtf-meter ${radarBand(card.score).tone}"><i style="width:${card.score}%"></i></i></button>`,
     )
     .join('');
   document.querySelectorAll('.mtf-card[data-frame]').forEach(
@@ -578,6 +635,7 @@ function renderMtfRadar() {
     direction = weighted > 8 ? '多头' : weighted < -8 ? '空头' : '混合',
     consensus = Math.round(clamp(50 + Math.abs(weighted) / cards.length));
   $('mtfConsensus').textContent = `${direction} ${consensus}%`;
+  renderRadarScale(cards.find(card => card.frame === state.frame && card.label !== 'NO DATA')?.score);
 }
 async function loadMtfRadar() {
   const requestedSymbol = state.symbol;

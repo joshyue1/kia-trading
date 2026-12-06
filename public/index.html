@@ -89,6 +89,7 @@
           <div><span id="mtfConsensus">--</span><small>共振强度</small></div>
         </div>
         <div class="mtf-grid" id="mtfRadar"></div>
+        <div class="mtf-scale" id="mtfScale"></div>
       </section>
 
       <section class="k4-ribbon" id="macro4d">
@@ -392,9 +393,10 @@
               止损、杠杆上限）固定为调优台当前值；交易少于 3 笔记为「样本不足」。
             </p>
             <p class="quant-note">
-              热力图只用前 70% 的 K 线计算，后 30% 从不参与选参。「样本外」列是当前参数在这段留出数据上的表现，并与同期持有对照；
-              样本内稳健但样本外亏损且跑输持有，记为「样本外失效」。成交按信号收盘确认、下一根开盘成交，含 0.05% 手续费与按流动性分档的滑点（BTC/ETH
-              0.02%，BNB/SOL/XRP/TRX 0.04%，其余 0.08%）。
+              热力图只用前 70% 的 K 线计算，后 30%
+              从不参与选参。「样本外」列是当前参数在这段留出数据上的表现，并与同期持有对照；
+              样本内稳健但样本外亏损且跑输持有，记为「样本外失效」。成交按信号收盘确认、下一根开盘成交，含 0.05%
+              手续费与按流动性分档的滑点（BTC/ETH 0.02%，BNB/SOL/XRP/TRX 0.04%，其余 0.08%）。
             </p>
           </div>
         </div>
