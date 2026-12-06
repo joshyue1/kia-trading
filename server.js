@@ -233,6 +233,75 @@ async function loadPredictionPairs() {
   return { markets, source: 'Polymarket CLOB + Kalshi public API', asOf: new Date().toISOString() };
 }
 
+/* ---------- BTC cycle valuation: daily price + MVRV (CoinMetrics community) and CVDD (bitcoin-data.com) ---------- */
+// Both sources update once a day. bitcoin-data.com allows ~15 requests/day on the free tier, so the merged
+// series is cached for 6 hours and the last good copy keeps being served if a refresh fails.
+const DAY_MS = 86400000;
+const dayNumber = isoDate => Math.round(Date.parse(`${isoDate.slice(0, 10)}T00:00:00Z`) / DAY_MS);
+
+async function loadCycleData() {
+  const [metricsText, cvddText] = await Promise.all([
+    requestText(
+      'community-api.coinmetrics.io',
+      '/v4/timeseries/asset-metrics?assets=btc&metrics=PriceUSD,CapMVRVCur&frequency=1d&start_time=2010-01-01&page_size=10000',
+      30000,
+    ),
+    requestText('bitcoin-data.com', '/v1/cvdd/csv', 30000).catch(error => {
+      console.warn('CVDD unavailable:', error.message);
+      return null;
+    }),
+  ]);
+  const rows = (JSON.parse(metricsText).data || [])
+    .map(r => ({ day: dayNumber(r.time), price: Number(r.PriceUSD), mvrv: Number(r.CapMVRVCur) }))
+    .filter(r => Number.isFinite(r.price) && r.price > 0 && Number.isFinite(r.mvrv) && r.mvrv > 0)
+    .sort((a, b) => a.day - b.day);
+  if (rows.length < 1000) throw new Error('CoinMetrics returned too little history');
+  // CVDD has occasional missing days; carry the last value forward (never backward, so no look-ahead).
+  const cvddByDay = new Map();
+  if (cvddText)
+    for (const line of cvddText.trim().split('\n').slice(1)) {
+      const [d, , value] = line.split(',');
+      const v = Number(value);
+      if (d && Number.isFinite(v) && v > 0) cvddByDay.set(dayNumber(d), v);
+    }
+  let lastCvdd = null;
+  const round = (v, digits) => (v === null ? null : Number(v.toPrecision(digits)));
+  const start = rows[0].day;
+  const out = { start, price: [], mvrv: [], cvdd: [] };
+  let expected = start;
+  for (const r of rows) {
+    // Keep the arrays index-aligned with consecutive days; fill any gap with the previous row.
+    while (expected < r.day && out.price.length) {
+      out.price.push(out.price.at(-1));
+      out.mvrv.push(out.mvrv.at(-1));
+      out.cvdd.push(out.cvdd.at(-1));
+      expected++;
+    }
+    if (cvddByDay.has(r.day)) lastCvdd = cvddByDay.get(r.day);
+    out.price.push(round(r.price, 7));
+    out.mvrv.push(round(r.mvrv, 5));
+    out.cvdd.push(round(lastCvdd, 6));
+    expected = r.day + 1;
+  }
+  return {
+    ...out,
+    cvddAvailable: cvddByDay.size > 0,
+    source: 'CoinMetrics Community (PriceUSD, CapMVRVCur) · bitcoin-data.com (CVDD)',
+    asOf: new Date().toISOString(),
+  };
+}
+
+let cycleStale = null;
+async function serveCycle(response) {
+  try {
+    cycleStale = await cached('btc-cycle', 6 * 3600000, loadCycleData);
+    json(response, 200, cycleStale);
+  } catch (error) {
+    if (cycleStale) return json(response, 200, { ...cycleStale, stale: true });
+    json(response, 502, { error: 'Cycle data unavailable', detail: error.message });
+  }
+}
+
 // One refresh pulls ~1000 Kalshi markets plus up to 16 Polymarket order books, so share it for 45 s.
 async function servePredictionPairs(response) {
   try {
@@ -338,6 +407,7 @@ const server = http.createServer((request, response) => {
   if (pathname === '/api/polymarket/trades') return proxyPolymarket(request, response);
   if (pathname === '/api/strategy/ibit') return serveIbit(response);
   if (pathname === '/api/strategy/polymarket-pairs') return servePredictionPairs(response);
+  if (pathname === '/api/cycle') return serveCycle(response);
   if (request.url.startsWith('/bapi/')) return relayRest(request, response);
   if (request.url.startsWith('/bstream/')) return relayStream(request, response);
   if (pathname === '/api/health') return json(response, 200, { status: 'ok', uptime: Math.round(process.uptime()) });
@@ -358,4 +428,4 @@ if (require.main === module && process.env.RENDER_EXTERNAL_URL && process.env.KE
   ).unref();
 }
 
-module.exports = { server, normalizedNumbers, marketSimilarity, kalshiPrice, cached };
+module.exports = { server, normalizedNumbers, marketSimilarity, kalshiPrice, cached, loadCycleData };

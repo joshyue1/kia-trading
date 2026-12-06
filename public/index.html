@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="automation.css" />
     <link rel="stylesheet" href="macro4d.css" />
+    <link rel="stylesheet" href="cycle.css" />
     <link rel="stylesheet" href="mobile.css" />
   </head>
   <body>
@@ -23,6 +24,7 @@
       <nav>
         <button class="nav-active" data-i18n="terminal">交易终端</button>
         <button data-scroll="strategy" data-i18n="strategy">策略引擎</button>
+        <button data-scroll="cycle">周期顶底</button>
         <button data-scroll="strategyLab">策略实验室</button>
         <button data-scroll="alerts" data-i18n="alerts">警报中心</button>
       </nav>
@@ -419,6 +421,87 @@
         <div class="percentile-grid" id="percentileGrid"></div>
       </section>
 
+      <section class="cycle-panel panel" id="cycle">
+        <div class="panel-head">
+          <div><span class="section-index">CY</span><b>周期顶底 · 链上估值</b></div>
+          <small id="cycleStatus">正在加载 2010 年至今的链上数据…</small>
+        </div>
+        <div class="cycle-now" id="cycleNow"></div>
+        <div class="cycle-chart-head">
+          <div class="cycle-legend">
+            <span><i class="l-price"></i>BTC 价格</span><span><i class="l-real"></i>实现价格（MVRV = 1）</span
+            ><span><i class="l-band"></i>CVDD 底部带（2.6–3.7×）</span><span><i class="l-top"></i>MVRV 2.8 顶部线</span
+            ><span><b class="m-top">▼</b>已确认大顶 <b class="m-open">▼</b>本轮高点 <b class="m-bot">▲</b>大底</span>
+          </div>
+          <div class="cycle-ranges" id="cycleRanges"></div>
+        </div>
+        <div class="cycle-chart-wrap">
+          <canvas id="cycleChart" aria-label="BTC 价格、实现价格、CVDD 底部带、MVRV 与波动率的周期图"></canvas>
+          <div class="cycle-tip" id="cycleTip" hidden></div>
+        </div>
+        <div class="cycle-strip-legend">
+          价格图底部色带 = 当天估值分：<i style="background: #3dd6a0"></i>极度低估
+          <i style="background: #8fd4b9"></i>低估 <i style="background: #f5bd57"></i>合理
+          <i style="background: #e9878f"></i>高估 <i style="background: #ff6f7d"></i>极度高估 · 波动率图黄色底纹 =
+          波动率处于过去 4 年最高的 20%
+        </div>
+        <div class="cycle-tables">
+          <div>
+            <b class="cycle-table-title">历史大顶与大底</b>
+            <div class="cycle-scroll">
+              <table class="cycle-table">
+                <thead>
+                  <tr>
+                    <th rowspan="2">周期</th>
+                    <th colspan="4">顶部</th>
+                    <th colspan="4">底部</th>
+                    <th rowspan="2">跌幅</th>
+                    <th rowspan="2">顶到底</th>
+                  </tr>
+                  <tr>
+                    <th>价格</th>
+                    <th>MVRV</th>
+                    <th>价/CVDD</th>
+                    <th>波动分位</th>
+                    <th>价格</th>
+                    <th>MVRV</th>
+                    <th>价/CVDD</th>
+                    <th>波动分位</th>
+                  </tr>
+                </thead>
+                <tbody id="cycleTable"></tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <b class="cycle-table-title">各估值区间之后的表现（2012 年起）</b>
+            <div class="cycle-scroll">
+              <table class="cycle-table cycle-stats">
+                <thead>
+                  <tr>
+                    <th>估值区间</th>
+                    <th>天数</th>
+                    <th>1 年后中位收益</th>
+                    <th>1 年后上涨概率</th>
+                    <th>2 年后中位收益</th>
+                  </tr>
+                </thead>
+                <tbody id="cycleStats"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <p class="quant-note cycle-note">
+          怎么算：估值分 = MVRV 分与「价格 ÷ CVDD」分的平均。MVRV = 市值 ÷ 已实现市值，历次大底在 0.56–0.88，近两轮顶部
+          2.85、2.29； 本数据源的 CVDD 在历次大底时约为价格的 1/2.6–1/3.7，所以用「价格 ÷
+          CVDD」的历史倍数定区间，而不是假设价格会碰到 CVDD。 大顶 = 之后下跌超过 75% 的最高收盘价，大底 = 之后上涨 3
+          倍以上的最低收盘价。波动率不计入分数，只用来判断阶段：历次大底都伴随高波动（投降）， 而 2021、2025
+          两轮顶部出现在低波动中。<b>局限：</b>区间阈值是用全部历史定的（事后拟合），只有 4–5 个完整周期；MVRV
+          顶部逐轮降低，下一轮顶部可能在更低的读数出现。 仅供研究，不构成投资建议。数据：CoinMetrics
+          Community（价格、MVRV）、bitcoin-data.com（CVDD），每日更新。
+        </p>
+      </section>
+
       <section class="strategy-lab panel" id="strategyLab">
         <div class="panel-head">
           <div><span class="section-index">LAB</span><b>非方向性策略实验室</b></div>
@@ -624,6 +707,7 @@
     </footer>
     <script src="backtest.js"></script>
     <script src="macro4d.js"></script>
+    <script src="cycle.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

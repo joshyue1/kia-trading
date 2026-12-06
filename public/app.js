@@ -1513,6 +1513,7 @@ function init() {
   renderDiagnostics();
   addAlert('neutral', 'Bluetraders monitoring engine initialized');
   initHeatmap();
+  initCycle();
   loadMarket().then(() => {
     loadDerivatives();
     loadHistoryAnalytics();
