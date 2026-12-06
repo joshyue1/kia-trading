@@ -106,15 +106,21 @@ const RATE_WINDOW = 60000;
 const RATE_LIMIT = Number(process.env.RELAY_RATE_LIMIT || 600); // relayed paths per IP per minute (a batch counts each path)
 const buckets = new Map();
 
+// Proxy headers are client-controlled unless a trusted proxy sits in front of us, so they are only honoured
+// when TRUST_PROXY is set (Render, Cloudflare tunnel). On a bare server the socket address is the truth.
+const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 function clientIp(request) {
-  const cf = request.headers['cf-connecting-ip'];
-  if (cf) return cf;
-  // The proxy in front of us (Render) appends the real client address last; earlier entries are client-supplied.
-  const forwarded = String(request.headers['x-forwarded-for'] || '')
-    .split(',')
-    .map(s => s.trim())
-    .filter(Boolean);
-  return forwarded.at(-1) || request.socket.remoteAddress || 'unknown';
+  if (TRUST_PROXY) {
+    const cf = request.headers['cf-connecting-ip'];
+    if (cf) return cf;
+    // The proxy appends the real client address last; earlier entries are client-supplied.
+    const forwarded = String(request.headers['x-forwarded-for'] || '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean);
+    if (forwarded.length) return forwarded.at(-1);
+  }
+  return request.socket.remoteAddress || 'unknown';
 }
 
 function takeBudget(request, cost = 1) {
