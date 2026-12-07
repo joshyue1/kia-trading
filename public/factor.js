@@ -488,6 +488,70 @@ function fxAnalyze(rows, deriv, frame, opts = {}) {
   };
 }
 
+/* ---------- decision signal ---------- */
+// The dashboard-level signal reads the composite factor of several frames, but only trusts a frame whose composite
+// cleared the noise line in-sample AND kept its edge out of sample. Everything else is reported, not traded.
+const FX_DECISION_FRAMES = ['15m', '1h', '4h'];
+const FX_DECISION_HORIZON = 3;
+const FX_DECISION_MIN_T = 1.5; // out-of-sample IC t-stat a frame needs before its reading counts
+function fxFrameStatus(result) {
+  const c = result?.composite;
+  if (!result) return { status: '数据不足', tone: 'muted', valid: false };
+  if (!c) return { status: '无显著因子', tone: 'muted', valid: false };
+  if (c.signal === null || c.signal === undefined) return { status: '无当前读数', tone: 'muted', valid: false };
+  if (c.verdict[1] === 'bad') return { status: '样本外失效', tone: 'bad', valid: false };
+  if (c.verdict[1] !== 'good') return { status: '样本外衰减', tone: 'neutral', valid: false };
+  if (c.oosT < FX_DECISION_MIN_T) return { status: '样本外不显著', tone: 'neutral', valid: false };
+  return { status: '有效', tone: 'good', valid: true };
+}
+// entries: [{ frame, result?, error? }] → overall decision plus one row per frame
+function fxDecision(entries) {
+  const frames = entries.map(({ frame, result, error }) => {
+    const c = result?.composite;
+    return {
+      frame,
+      ...fxFrameStatus(result),
+      error: error || null,
+      signal: c ? c.signal : null,
+      oosIC: c ? c.oosIC : null,
+      oosT: c ? c.oosT : null,
+      members: c ? c.members : [],
+      scope: result?.scope || null,
+      noise: result?.noise ?? null,
+    };
+  });
+  const valid = frames.filter(f => f.valid),
+    names = list => list.map(f => f.frame).join('、');
+  if (!valid.length)
+    return {
+      key: 'neutral',
+      label: '观望',
+      score: null,
+      frames,
+      reason: `${names(frames)} 都没有通过样本外验证的因子组合：手头数据对未来 ${FX_DECISION_HORIZON} 根收益没有超出运气的预测力，不给方向。`,
+    };
+  const weight = valid.reduce((sum, f) => sum + Math.abs(f.oosIC), 0),
+    score = valid.reduce((sum, f) => sum + Math.abs(f.oosIC) * f.signal, 0) / weight,
+    sides = new Set(valid.filter(f => Math.abs(f.signal) > 0.15).map(f => Math.sign(f.signal)));
+  if (sides.size > 1)
+    return {
+      key: 'neutral',
+      label: '分歧 · 观望',
+      score,
+      frames,
+      reason: `${names(valid)} 的有效因子方向相反，互相抵消，等待一致。`,
+    };
+  const [key, label] =
+    score >= 0.5 ? ['bull', '做多'] : score >= 0.2 ? ['bull', '偏多'] : score <= -0.5 ? ['bear', '做空'] : score <= -0.2 ? ['bear', '偏空'] : ['neutral', '观望'];
+  return {
+    key,
+    label,
+    score,
+    frames,
+    reason: `${names(valid)} 的合成因子通过样本外验证（按样本外 IC 加权）${key === 'neutral' ? '，但当前读数接近零' : ''}。`,
+  };
+}
+
 /* ---------- UI ---------- */
 const fx = {
   scope: 'all',
@@ -507,7 +571,7 @@ async function fxLoadData(symbol, frame, force) {
   const period = FX_BT.OI_PERIOD[frame],
     series = name => `${FDAPI}/${name}?symbol=${symbol}&period=${period}&limit=500`,
     grab = url => getJSON(url).catch(() => []),
-    useLive = !force && state.symbol === symbol && state.frame === frame && state.candles.length >= 300;
+    useLive = !force && state.candlesKey === key && state.candles.length >= 300;
   const [rows, oi, ls, top, taker, basis, funding] = await Promise.all([
     useLive ? Promise.resolve(state.candles.slice()) : fetchKlines(symbol, frame, FX_BT.BACKTEST_BARS),
     grab(series('openInterestHist')),
@@ -808,6 +872,85 @@ function initFactorLab() {
   renderFactorLab();
 }
 
+/* ---------- decision strip ---------- */
+const fxd = { token: 0, timer: null, decision: null, symbol: null, lastKey: null, at: null };
+async function runFactorDecision() {
+  const token = ++fxd.token,
+    symbol = state.symbol,
+    entries = [];
+  $('fxdMeta').textContent = `正在扫描 ${FX_DECISION_FRAMES.join(' / ')}…`;
+  for (const frame of FX_DECISION_FRAMES) {
+    try {
+      const data = await fxLoadData(symbol, frame, false);
+      if (token !== fxd.token) return;
+      await new Promise(r => setTimeout(r, 0)); // keep the page responsive between frames
+      entries.push({
+        frame,
+        result: fxAnalyze(data.rows, data.deriv, frame, {
+          horizon: FX_DECISION_HORIZON,
+          scope: 'all',
+          slippage: FX_BT.slippageFor(symbol),
+        }),
+      });
+    } catch (error) {
+      entries.push({ frame, error: error.message });
+    }
+    if (token !== fxd.token) return;
+  }
+  const decision = fxDecision(entries),
+    asset = symbol.replace('USDT', '');
+  // Alert only on a change within the same symbol, not when the user switches assets.
+  if (fxd.symbol === symbol && fxd.lastKey && fxd.lastKey !== `${decision.key}:${decision.label}`)
+    addAlert(decision.key, `${asset} 因子决策信号 → ${decision.label}${decision.score === null ? '' : `（${decision.score >= 0 ? '+' : ''}${decision.score.toFixed(2)}）`}`);
+  Object.assign(fxd, { decision, symbol, lastKey: `${decision.key}:${decision.label}`, at: new Date() });
+  renderFactorDecision();
+}
+function scheduleFactorDecision(delay = 2500) {
+  clearTimeout(fxd.timer);
+  fxd.timer = setTimeout(runFactorDecision, delay);
+}
+function renderFactorDecision() {
+  const d = fxd.decision;
+  if (!d) return;
+  const tone = { bull: 'var(--green)', bear: 'var(--red)', neutral: 'var(--amber)' }[d.key];
+  $('fxdLabel').textContent = d.label;
+  $('fxdLabel').style.color = tone;
+  $('fxdScore').textContent = d.score === null ? '无有效周期' : `${d.score >= 0 ? '+' : ''}${d.score.toFixed(2)} / ±1`;
+  $('fxdReason').textContent = d.reason;
+  $('fxdMeta').textContent = `${fxd.symbol.replace('USDT', '')} · 预测未来 ${FX_DECISION_HORIZON} 根 · ${fxd.at.toLocaleTimeString()} 更新 · 每 15 分钟重算`;
+  $('fxdFrames').innerHTML = d.frames
+    .map(f => {
+      const s = f.signal,
+        width = s === null ? 0 : Math.abs(s) * 50,
+        meter =
+          s === null
+            ? ''
+            : `<i class="${s >= 0 ? 'long' : 'short'}${f.valid ? '' : ' ghost'}" style="left:${s >= 0 ? 50 : 50 - width}%;width:${width}%"></i>`,
+        detail = f.error
+          ? escapeHtml(f.error)
+          : f.oosIC === null
+            ? `噪声线 ${f.noise === null ? '--' : f.noise.toFixed(3)}${f.scope === 'kline' ? ' · 仅 K 线' : ''}`
+            : `样本外 IC ${fxIc(f.oosIC)} · t ${f.oosT.toFixed(1)} · ${f.members.length} 因子${f.scope === 'kline' ? ' · 仅 K 线' : ''}`,
+        title = f.members.length ? `合成成分：\n${f.members.join('\n')}` : '点击切换主图周期，在下方因子板块查看明细';
+      return `<button class="fxd-frame${f.valid ? ' valid' : ''}" data-frame="${f.frame}" title="${escapeHtml(title)}"><div><b>${f.frame}</b><span class="verdict ${f.tone}">${f.status}</span></div><div class="fxd-meter">${meter}</div><div class="fxd-read">${fxSignalHtml(s)}<small>${detail}</small></div></button>`;
+    })
+    .join('');
+  document.querySelectorAll('.fxd-frame').forEach(
+    button =>
+      (button.onclick = () => {
+        state.frame = button.dataset.frame;
+        document.querySelectorAll('.timeframes button').forEach(b => b.classList.toggle('active', b.textContent === state.frame));
+        loadCandles();
+        connectSocket();
+        $('factorLab').scrollIntoView();
+      }),
+  );
+}
+function initFactorDecision() {
+  scheduleFactorDecision(4000); // let the main chart load first
+  setInterval(runFactorDecision, 15 * 60000);
+}
+
 if (typeof module !== 'undefined' && typeof window === 'undefined')
   module.exports = {
     FX_PRIMS,
@@ -821,4 +964,6 @@ if (typeof module !== 'undefined' && typeof window === 'undefined')
     fxValue,
     fxInvNorm,
     fxAnalyze,
+    fxDecision,
+    FX_DECISION_MIN_T,
   };

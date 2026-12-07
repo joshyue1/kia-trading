@@ -281,6 +281,7 @@ async function loadCandles() {
     const rows = await fetchKlines(symbol, frame, BACKTEST_BARS);
     if (symbol !== state.symbol || frame !== state.frame) return;
     state.candles = rows;
+    state.candlesKey = `${symbol}:${frame}`;
     computeAndRender();
     $('connectionText').textContent = 'LIVE';
   } catch (e) {
@@ -1267,6 +1268,7 @@ function selectSymbol(symbol) {
   connectSocket();
   connectTickFeed();
   loadMacroTelemetry();
+  scheduleFactorDecision();
 }
 function init() {
   frames.forEach(f => {
@@ -1315,6 +1317,7 @@ function init() {
   addAlert('neutral', 'Bluetraders monitoring engine initialized');
   initHeatmap();
   initFactorLab();
+  initFactorDecision();
   initCycle();
   loadMarket().then(() => {
     loadDerivatives();

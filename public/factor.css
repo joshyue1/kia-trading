@@ -385,3 +385,114 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* decision strip under the radar */
+.fxd-panel {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1.6fr) minmax(0, 1fr);
+  border-left: 1px solid var(--line);
+}
+.fxd-main {
+  padding: 16px 20px;
+  border-right: 1px solid var(--line);
+}
+.fxd-main small,
+.fxd-main span {
+  display: block;
+  color: var(--muted);
+  font: 9px var(--mono);
+}
+.fxd-main strong {
+  display: block;
+  margin: 8px 0 4px;
+  font: 26px var(--mono);
+  font-weight: 400;
+}
+.fxd-frames {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.fxd-frame {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.fxd-frame:hover {
+  background: #0d2945;
+}
+.fxd-frame.valid {
+  box-shadow: inset 0 2px var(--lime);
+}
+.fxd-frame > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 11px var(--mono);
+}
+.fxd-meter {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #ffffff0d calc(50% - 0.5px), #3a5b7c calc(50% - 0.5px), #3a5b7c calc(50% + 0.5px), #ffffff0d calc(50% + 0.5px));
+}
+.fxd-meter i {
+  position: absolute;
+  top: 0;
+  height: 6px;
+  border-radius: 3px;
+}
+.fxd-meter i.long {
+  background: var(--green);
+}
+.fxd-meter i.short {
+  background: var(--red);
+}
+.fxd-meter i.ghost {
+  opacity: 0.3;
+}
+.fxd-read small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font: 9px var(--mono);
+}
+.fxd-reason {
+  padding: 14px 18px;
+}
+.fxd-reason p {
+  margin: 0 0 8px;
+  color: #c9d8e6;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.fxd-reason small {
+  display: block;
+  color: var(--muted);
+  font: 9px/1.5 var(--mono);
+}
+.fxd-reason .fxd-rule {
+  margin-top: 6px;
+  color: #5f7a94;
+}
+@media (max-width: 1100px) {
+  .fxd-panel {
+    grid-template-columns: 1fr;
+  }
+  .fxd-main,
+  .fxd-frame {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
+@media (max-width: 600px) {
+  .fxd-frames {
+    grid-template-columns: 1fr;
+  }
+}

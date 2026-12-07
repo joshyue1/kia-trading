@@ -96,6 +96,20 @@
         <div class="mtf-scale" id="mtfScale"></div>
       </section>
 
+      <section class="fxd-panel panel" id="factorDecision">
+        <div class="fxd-main">
+          <small>因子决策信号</small><strong id="fxdLabel">--</strong><span id="fxdScore">扫描中</span>
+        </div>
+        <div class="fxd-frames" id="fxdFrames"></div>
+        <div class="fxd-reason">
+          <p id="fxdReason">正在用因子向量分析扫描 15m / 1h / 4h…</p>
+          <small id="fxdMeta">--</small>
+          <small class="fxd-rule"
+            >只有合成因子样本内越过噪声线、样本外保持 ≥ 一半 IC 且 t ≥ 1.5 的周期才计入；按样本外 IC 加权，≥ 0.5 做多、≥ 0.2 偏多，负向对称。</small
+          >
+        </div>
+      </section>
+
       <section class="k4-ribbon" id="macro4d">
         <article class="k4-card">
           <div class="k4-head"><span>01 · Binance 未平仓 OI</span><em id="k4OiChg" class="k4-badge">--</em></div>

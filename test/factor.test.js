@@ -117,3 +117,52 @@ test('falls back to kline factors when futures history is missing', () => {
   assert.ok(r.fallback);
   assert.ok(r.prims.every(p => p.group === 'kline'));
 });
+
+// Minimal stand-in for an fxAnalyze result with a given composite.
+const withComposite = (c, extra = {}) => ({
+  scope: 'all',
+  noise: 0.2,
+  composite: c && { verdict: ['稳健', 'good'], oosIC: 0.2, oosT: 2.5, signal: 0.6, members: ['a', 'b'], ...c },
+  ...extra,
+});
+
+test('decision stays neutral when no frame has a validated composite', () => {
+  const d = fx.fxDecision([
+    { frame: '15m', result: withComposite(null) },
+    { frame: '1h', result: withComposite({ verdict: ['样本外失效', 'bad'] }) },
+    { frame: '4h', error: '可用样本 120 根' },
+  ]);
+  assert.equal(d.key, 'neutral');
+  assert.equal(d.score, null);
+  assert.deepEqual(d.frames.map(f => f.status), ['无显著因子', '样本外失效', '数据不足']);
+});
+
+test('decision ignores frames whose out-of-sample edge is not significant', () => {
+  const d = fx.fxDecision([
+    { frame: '15m', result: withComposite({ signal: -0.9, oosT: fx.FX_DECISION_MIN_T - 0.1 }) },
+    { frame: '1h', result: withComposite({ signal: 0.6, oosIC: 0.3 }) },
+    { frame: '4h', result: withComposite({ signal: 0.3, oosIC: 0.1 }) },
+  ]);
+  assert.equal(d.frames[0].status, '样本外不显著');
+  assert.equal(d.key, 'bull');
+  assert.equal(d.label, '做多');
+  assert.ok(Math.abs(d.score - (0.3 * 0.6 + 0.1 * 0.3) / 0.4) < 1e-12);
+});
+
+test('valid frames pointing opposite ways give no direction', () => {
+  const d = fx.fxDecision([
+    { frame: '15m', result: withComposite({ signal: 0.7 }) },
+    { frame: '1h', result: withComposite({ signal: -0.5 }) },
+  ]);
+  assert.equal(d.key, 'neutral');
+  assert.equal(d.label, '分歧 · 观望');
+});
+
+test('a planted edge produces a directional decision', () => {
+  const rows = market(1500, { plant: 0.06 }),
+    result = fx.fxAnalyze(rows, derivFor(rows), '1h', { horizon: 1, scope: 'kline' }),
+    d = fx.fxDecision([{ frame: '1h', result }]);
+  assert.equal(d.frames[0].valid, true);
+  // with one valid frame the decision score is exactly that frame's live composite reading
+  assert.equal(d.score, result.composite.signal);
+});
