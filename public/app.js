@@ -34,17 +34,10 @@ const state = {
     websocket: { name: 'Binance K 线推送', status: 'checking', latency: '--', detail: '实时 K 线（服务器中转）' },
     tick: { name: 'Binance 逐笔推送', status: 'checking', latency: '--', detail: 'aggTrade Tick CVD（服务器中转）' },
     ibit: { name: 'BlackRock IBIT', status: 'checking', latency: '--', detail: '官方日频 NAV（策略实验室）' },
-    prediction: {
-      name: 'Polymarket × Kalshi',
-      status: 'checking',
-      latency: '--',
-      detail: '公共盘口匹配（策略实验室）',
-    },
   },
   quantBacktest: null,
   socket: null,
   score: null,
-  polyScore: null,
   lastSignal: null,
   language: 'zh',
 };
@@ -176,27 +169,12 @@ const dict = {
 };
 Object.assign(dict.zh, {
   secondaryWatch: '二级观察池',
-  predictionDecision: '加密主题鲸鱼追踪',
-  polySentiment: '鲸鱼资金方向',
-  loadingMarkets: '正在扫描加密主题大额成交…',
-  crossDecision: '跨市场决策',
-  crossWaiting: '等待技术面与鲸鱼资金完成同步。',
 });
 Object.assign(dict.en, {
   secondaryWatch: 'SECONDARY WATCHLIST',
-  predictionDecision: 'CRYPTO WHALE TRACKER',
-  polySentiment: 'WHALE FLOW DIRECTION',
-  loadingMarkets: 'Scanning large crypto-theme trades…',
-  crossDecision: 'CROSS-MARKET DECISION',
-  crossWaiting: 'Waiting for technicals and whale flow to synchronize.',
 });
 Object.assign(dict.id, {
   secondaryWatch: 'DAFTAR PANTAU SEKUNDER',
-  predictionDecision: 'PELACAK WHALE KRIPTO',
-  polySentiment: 'ARAH ARUS WHALE',
-  loadingMarkets: 'Memindai transaksi besar bertema kripto…',
-  crossDecision: 'KEPUTUSAN LINTAS PASAR',
-  crossWaiting: 'Menunggu sinkronisasi teknikal dan arus whale.',
 });
 
 function translate(lang) {
@@ -212,7 +190,6 @@ function diagnosticKey(url) {
   if (url.startsWith(API)) return 'spot';
   if (url.startsWith(FAPI) || url.startsWith(FDAPI)) return 'futures';
   if (url.includes('/api/strategy/ibit')) return 'ibit';
-  if (url.includes('/api/strategy/polymarket-pairs')) return 'prediction';
   return null;
 }
 function setDiagnostic(key, status, latency, detail) {
@@ -314,6 +291,7 @@ async function loadCandles() {
     if (state.candles.length) $('chartLoading').style.display = 'none';
   }
   if (heat.frame !== state.frame) scheduleHeatmap(300);
+  scheduleFactorLab();
 }
 async function loadMarket() {
   try {
@@ -479,7 +457,6 @@ function updateSignalUI(score) {
     },
   };
   $('strategyNote').textContent = notes[state.language][key];
-  updatePredictionDecision();
 }
 function maybeAlert(score) {
   const signal = score >= 65 ? 'bull' : score <= 35 ? 'bear' : 'neutral';
@@ -869,79 +846,6 @@ async function loadAutomatedEtf() {
     calculateEtfArbitrage();
   }
 }
-function calculatePairArbitrage() {
-  const up = +$('upAskInput').value,
-    down = +$('downAskInput').value,
-    fees = +$('polyFeeInput').value / 100,
-    latency = +$('latencyCostInput').value / 100;
-  if (!up || !down) {
-    $('pairResult').textContent = '等待双边报价';
-    $('pairSignal').textContent = 'NO SIGNAL';
-    $('pairSignal').className = '';
-    return;
-  }
-  const raw = up + down,
-    total = raw + fees + latency,
-    profit = 1 - total,
-    roi = (profit / total) * 100;
-  $('pairResult').textContent =
-    `成本 $${fmt(total, 3)} · 净 ${profit >= 0 ? '+' : ''}$${fmt(profit, 3)} · ${fmt(roi, 2)}%`;
-  $('pairSignal').textContent = profit > 0 ? 'PAPER ARBITRAGE · 两腿必须同步成交' : 'NO EDGE · 成本或延迟已吞噬价差';
-  $('pairSignal').className = profit > 0 ? 'bull' : 'bear';
-}
-function renderCrossVenue(index = 0) {
-  const market = state.crossMarkets?.[index];
-  if (!market) return;
-  const p = market.poly,
-    k = market.kalshi,
-    extra = (+$('polyFeeInput').value + +$('latencyCostInput').value) / 100,
-    costA = p.yesAsk + k.noAsk + extra,
-    costB = k.yesAsk + p.noAsk,
-    netA = 1 - costA,
-    netB = 1 - (costB + extra),
-    best = Math.max(netA, netB);
-  $('venueQuotes').innerHTML =
-    `<tr><td>Polymarket</td><td>${fmt(p.yesBid, 3)}</td><td>${fmt(p.yesAsk, 3)}</td><td>${fmt(p.noBid, 3)}</td><td>${fmt(p.noAsk, 3)}</td><td class="live">LIVE CLOB</td></tr><tr><td>Kalshi</td><td>${fmt(k.yesBid, 3)}</td><td>${fmt(k.yesAsk, 3)}</td><td>${fmt(k.noBid, 3)}</td><td>${fmt(k.noAsk, 3)}</td><td class="live">PUBLIC API</td></tr>`;
-  $('routeAEdge').textContent = `${netA >= 0 ? '+' : ''}${fmt(netA * 100, 2)}¢`;
-  $('routeACost').textContent = `组合成本 $${fmt(costA, 3)}`;
-  $('routeBEdge').textContent = `${netB >= 0 ? '+' : ''}${fmt(netB * 100, 2)}¢`;
-  $('routeBCost').textContent = `组合成本 $${fmt(costB + extra, 3)}`;
-  $('crossVenueEdge').textContent = `${best >= 0 ? '+' : ''}${fmt(best * 100, 2)}¢`;
-  $('crossVenueSignal').textContent = best > 0 ? 'PAPER ARBITRAGE' : 'NO SIGNAL';
-  $('crossVenueSignal').style.color = best > 0 ? 'var(--green)' : 'var(--amber)';
-  $('crossVenueReason').textContent =
-    best > 0
-      ? `匹配置信度 ${fmt(market.confidence * 100, 0)}%。理论净边际为正，但执行前仍须人工核对结算规则和双腿深度。`
-      : `两条互补路径在计入费用与延迟后均无正净边际。匹配置信度 ${fmt(market.confidence * 100, 0)}%。`;
-  $('upAskInput').value = p.yesAsk;
-  $('downAskInput').value = k.noAsk;
-  calculatePairArbitrage();
-}
-async function loadAutomatedPair() {
-  try {
-    const data = await getJSON('/api/strategy/polymarket-pairs');
-    if (!data.markets?.length) throw new Error('No safely matched markets');
-    state.crossMarkets = data.markets;
-    $('crossMarketSelect').innerHTML = data.markets
-      .map(
-        (market, index) =>
-          `<option value="${index}">${escapeHtml(market.title)} · MATCH ${fmt(market.confidence * 100, 0)}%</option>`,
-      )
-      .join('');
-    $('crossMarketSelect').onchange = event => renderCrossVenue(+event.target.value);
-    $('pairAutoStatus').textContent = `AUTO LIVE · ${data.markets.length} MATCHED MARKETS`;
-    $('pairAutoStatus').className = 'auto-source live';
-    renderCrossVenue(0);
-  } catch (error) {
-    state.crossMarkets = [];
-    $('pairAutoStatus').textContent = 'AUTO OFFLINE · MANUAL FALLBACK';
-    $('pairAutoStatus').className = 'auto-source offline';
-    $('crossMarketSelect').innerHTML = '<option>跨平台数据不可用</option>';
-    $('venueQuotes').innerHTML = '<tr><td colspan="6">Polymarket 或 Kalshi 公共接口不可达；未生成自动信号</td></tr>';
-    $('crossVenueSignal').textContent = 'NO SIGNAL';
-    $('crossVenueReason').textContent = '数据链路不完整，系统已失败关闭。';
-  }
-}
 async function updateMakerModel() {
   try {
     const book = await getJSON(`${API}/depth?symbol=${state.symbol}&limit=20`),
@@ -991,9 +895,6 @@ function initStrategyLab() {
       calculateEtfArbitrage();
     }),
   );
-  ['upAskInput', 'downAskInput', 'polyFeeInput', 'latencyCostInput'].forEach(id =>
-    $(id).addEventListener('input', calculatePairArbitrage),
-  );
   ['spreadInput', 'inventorySkewInput', 'inventoryInput'].forEach(id =>
     $(id).addEventListener('input', () => {
       if (id === 'inventoryInput') $('inventoryValue').textContent = $('inventoryInput').value;
@@ -1001,13 +902,10 @@ function initStrategyLab() {
     }),
   );
   calculateEtfArbitrage();
-  calculatePairArbitrage();
   loadAutomatedEtf();
-  loadAutomatedPair();
   updateMakerAutomation();
   setInterval(calculateEtfArbitrage, 3000);
   setInterval(updateMakerAutomation, 15000);
-  setInterval(loadAutomatedPair, 30000);
   setInterval(loadAutomatedEtf, 3600000);
 }
 function historyConfig(frame) {
@@ -1218,107 +1116,10 @@ function renderWatchlist() {
     button.classList.toggle('active', state.symbol === symbol);
   });
 }
-function parseJsonArray(value) {
-  if (Array.isArray(value)) return value;
-  try {
-    return JSON.parse(value || '[]');
-  } catch {
-    return [];
-  }
-}
-function tradeDirection(title, outcome, side) {
-  const text = `${title} ${outcome}`.toLowerCase(),
-    out = String(outcome || '').toLowerCase();
-  let direction = 0;
-  if (/\b(up|higher|above|over|rise|increase|yes)\b/.test(out)) direction = 1;
-  if (/\b(down|lower|below|under|fall|decrease|no)\b/.test(out)) direction = -1;
-  if (out === 'yes' && /fall|drop|dip|below|under|crash|decline|down|lower/.test(title.toLowerCase())) direction = -1;
-  if (out === 'no' && /fall|drop|dip|below|under|crash|decline|down|lower/.test(title.toLowerCase())) direction = 1;
-  if (!direction && /bull|rise|above|reach|hit|higher/.test(text)) direction = 1;
-  if (!direction && /bear|fall|below|drop|lower/.test(text)) direction = -1;
-  return String(side).toUpperCase() === 'SELL' ? -direction : direction;
-}
-async function loadWhaleTrades() {
-  // Always via the server: the page's CSP only allows same-origin requests, and the server caches it for 15 s.
-  return getJSON('/api/polymarket/trades');
-}
-async function loadPredictions() {
-  try {
-    const trades = await loadWhaleTrades();
-    const crypto =
-        /bitcoin|btc|ethereum|eth|crypto|solana|sol|xrp|binance|bnb|sui|near|tron|trx|worldcoin|wld|zcash|zec|hyperliquid|hype/i,
-      whales = (Array.isArray(trades) ? trades : [])
-        .map(trade => {
-          const title = trade.title || trade.question || '',
-            notional = +(trade.size || 0) * +(trade.price || 0),
-            direction = tradeDirection(title, trade.outcome, trade.side);
-          return { ...trade, title, notional, direction };
-        })
-        .filter(trade => crypto.test(trade.title) && trade.notional >= 5000 && trade.direction !== 0)
-        .sort((a, b) => b.notional - a.notional);
-    if (!whales.length) {
-      state.polyScore = 50;
-      $('predictionMarkets').innerHTML =
-        '<div class="empty-market">ONLINE · NO ≥ $5K CRYPTO WHALE TRADES IN CURRENT WINDOW</div>';
-      $('polyScore').textContent = '50';
-      $('polySignal').className = 'poly-signal neutral';
-      $('polySignal').textContent = dict[state.language].neutral;
-      updatePredictionDecision();
-      return;
-    }
-    renderPredictionMarkets(whales.slice(0, 12));
-    const gross = whales.reduce((sum, t) => sum + t.notional, 0),
-      net = whales.reduce((sum, t) => sum + t.notional * t.direction, 0);
-    state.polyScore = Math.round(clamp(50 + (net / gross) * 50));
-    updatePredictionDecision();
-  } catch (error) {
-    console.warn('Polymarket whale feed unavailable', error);
-    $('predictionMarkets').innerHTML =
-      '<div class="empty-market">POLYMARKET API UNAVAILABLE · CHECK NETWORK / VPN · AUTO RETRY</div>';
-    $('polySignal').textContent = 'OFFLINE';
-    setTimeout(loadPredictions, 60000);
-  }
-}
-function renderPredictionMarkets(trades) {
-  $('predictionMarkets').innerHTML = trades
-    .map(trade => {
-      const wallet = String(trade.proxyWallet || trade.name || 'ANONYMOUS'),
-        side = trade.direction > 0 ? 'BULL' : 'BEAR',
-        time = trade.timestamp ? new Date(+trade.timestamp * 1000).toLocaleTimeString() : '';
-      return `<div class="market-row whale-${side.toLowerCase()}"><div><p>${escapeHtml(trade.title)}</p><small>${escapeHtml(wallet.slice(0, 6))}…${escapeHtml(wallet.slice(-4))} · ${escapeHtml(trade.side)} ${escapeHtml(trade.outcome || '')} · ${time}</small></div><strong>${side}</strong><span>$${compact(trade.notional)}</span></div>`;
-    })
-    .join('');
-}
 function escapeHtml(value) {
   const node = document.createElement('div');
   node.textContent = value;
   return node.innerHTML;
-}
-function updatePredictionDecision() {
-  if (state.polyScore === null) return;
-  const polyKey = state.polyScore >= 62 ? 'bull' : state.polyScore <= 38 ? 'bear' : 'neutral';
-  $('polyScore').textContent = state.polyScore;
-  $('polySignal').className = `poly-signal ${polyKey}`;
-  $('polySignal').textContent = dict[state.language][polyKey];
-  if (state.score === null) return;
-  const cross = Math.round(state.score * 0.75 + state.polyScore * 0.25),
-    key = cross >= 65 ? 'bull' : cross <= 35 ? 'bear' : 'neutral';
-  $('crossScore').textContent = cross;
-  $('crossSignal').textContent = dict[state.language][key];
-  $('crossSignal').style.color = key === 'bull' ? 'var(--green)' : key === 'bear' ? 'var(--red)' : 'var(--amber)';
-  const aligned = (state.score >= 60 && state.polyScore >= 60) || (state.score <= 40 && state.polyScore <= 40),
-    reasons = {
-      zh: aligned
-        ? '技术面与 Polymarket 大资金方向一致，信号可信度增强。'
-        : '技术面与鲸鱼资金方向存在分歧，降低仓位并等待确认。',
-      en: aligned
-        ? 'Technicals and Polymarket whale flow agree, strengthening confidence.'
-        : 'Technicals and whale flow diverge; reduce size and await confirmation.',
-      id: aligned
-        ? 'Teknikal dan arus whale Polymarket searah, meningkatkan keyakinan.'
-        : 'Teknikal dan arus whale berbeda; kurangi posisi dan tunggu konfirmasi.',
-    };
-  $('crossReason').textContent = reasons[state.language];
 }
 function applyLiveKline(row, closed) {
   if (state.frame === '45m') {
@@ -1382,7 +1183,7 @@ function connectSocket() {
       );
     }
     const k = JSON.parse(e.data).k;
-    applyLiveKline({ t: k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +k.v, q: +k.q, tb: +k.Q }, k.x);
+    applyLiveKline({ t: k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +k.v, q: +k.q, n: +k.n, tb: +k.Q }, k.x);
   };
   stream.onerror = () => {
     if (stream === state.socket && !first) {
@@ -1439,7 +1240,7 @@ function initHeaderTools() {
     connectTickFeed();
     loadMacroTelemetry();
     loadAutomatedEtf();
-    loadAutomatedPair();
+    loadFactorLabNow();
   };
 }
 function selectSymbol(symbol) {
@@ -1513,6 +1314,7 @@ function init() {
   renderDiagnostics();
   addAlert('neutral', 'Bluetraders monitoring engine initialized');
   initHeatmap();
+  initFactorLab();
   initCycle();
   loadMarket().then(() => {
     loadDerivatives();

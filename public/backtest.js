@@ -23,7 +23,7 @@ const heat = {
 
 /* ---------- data ---------- */
 function parseKline(r) {
-  return { t: r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5], q: +r[7], tb: +r[10] };
+  return { t: r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5], q: +r[7], n: +r[8], tb: +r[10] };
 }
 function aggregate45(rows) {
   const out = [];
@@ -39,6 +39,7 @@ function aggregate45(rows) {
       c: part[2].c,
       v: part.reduce((s, x) => s + x.v, 0),
       q: part.reduce((s, x) => s + x.q, 0),
+      n: part.reduce((s, x) => s + x.n, 0),
       tb: part.reduce((s, x) => s + x.tb, 0),
     });
   }
@@ -568,4 +569,4 @@ function initHeatmap() {
 
 // Lets `node --test` load the pure strategy functions; ignored in the browser.
 if (typeof module !== 'undefined')
-  module.exports = { parseKline, aggregate45, zScore, alignDerivatives, quantSeries, simulateStrategy, buyAndHold, gridFor, robustness, slippageFor, HEAT_BB, HEAT_VOL };
+  module.exports = { parseKline, aggregate45, zScore, alignDerivatives, quantSeries, simulateStrategy, buyAndHold, gridFor, robustness, slippageFor, HEAT_BB, HEAT_VOL, FRAME_MS, OI_PERIOD, FEE, BACKTEST_BARS };

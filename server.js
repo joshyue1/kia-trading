@@ -36,7 +36,7 @@ function json(response, status, body) {
 }
 
 // Cache a slow third-party lookup for `ttl` ms and merge concurrent callers into one upstream request,
-// so a burst of visitors costs iShares / Polymarket / Kalshi a single request. Failures are not cached.
+// so a burst of visitors costs iShares / CoinMetrics a single request. Failures are not cached.
 const memo = new Map();
 function cached(key, ttl, load) {
   const entry = memo.get(key);
@@ -57,22 +57,6 @@ function cached(key, ttl, load) {
   return pending;
 }
 
-async function proxyPolymarket(request, response) {
-  // Only the dashboard's own query is supported; it is cached for 15 s.
-  try {
-    const body = await cached('polymarket-trades', 15000, () =>
-      // Data API v1 was retired (HTTP 410); v2 wraps the same trade objects in { data, pagination }.
-      requestText('data-api.polymarket.com', '/v2/trades?limit=500&takerOnly=true').then(text => {
-        const parsed = JSON.parse(text);
-        return Array.isArray(parsed) ? parsed : parsed.data || [];
-      }),
-    );
-    json(response, 200, body);
-  } catch (error) {
-    json(response, 502, { error: 'Polymarket unavailable', detail: error.message });
-  }
-}
-
 function requestText(hostname, requestPath, timeout = 15000) {
   return new Promise((resolve, reject) => {
     const upstream = https.request(
@@ -80,7 +64,7 @@ function requestText(hostname, requestPath, timeout = 15000) {
         hostname,
         path: requestPath,
         method: 'GET',
-        // Polymarket Gamma serves large pages gzip-only (HTTP 406 otherwise).
+        // Ask for gzip; some upstreams serve large pages compressed only.
         headers: {
           Accept: 'application/json,text/html;q=0.9,*/*;q=0.8',
           'Accept-Encoding': 'gzip',
@@ -139,98 +123,6 @@ async function serveIbit(response) {
   } catch (error) {
     json(response, 502, { error: 'IBIT official data unavailable', detail: error.message });
   }
-}
-
-function parseArray(value) {
-  if (Array.isArray(value)) return value;
-  try {
-    return JSON.parse(value || '[]');
-  } catch {
-    return [];
-  }
-}
-
-async function loadPredictionPairs() {
-  const [polyRaw, kalshiRaw] = await Promise.all([
-    requestText('gamma-api.polymarket.com', '/events?active=true&closed=false&limit=200&order=endDate&ascending=true'),
-    requestText('api.elections.kalshi.com', '/trade-api/v2/markets?limit=1000&status=open'),
-  ]);
-  const events = JSON.parse(polyRaw),
-    kalshiMarkets = JSON.parse(kalshiRaw).markets || [],
-    polyCandidates = [];
-  for (const event of events)
-    for (const market of event.markets || []) {
-      const title = market.question || event.title || '';
-      if (
-        !/bitcoin|btc|ethereum|eth|crypto|solana|xrp/i.test(title) ||
-        !/up|down|higher|lower|above|below/i.test(title)
-      )
-        continue;
-      const tokenIds = parseArray(market.clobTokenIds),
-        outcomes = parseArray(market.outcomes);
-      if (tokenIds.length !== 2) continue;
-      polyCandidates.push({ title, tokenIds, outcomes, endDate: market.endDate || event.endDate });
-      if (polyCandidates.length >= 30) break;
-    }
-  const normalizedKalshi = kalshiMarkets.filter(market =>
-    /bitcoin|btc|ethereum|eth|crypto|solana|xrp/i.test(`${market.title} ${market.subtitle || ''}`),
-  );
-  const matches = [];
-  for (const poly of polyCandidates) {
-    let best = null;
-    for (const kalshi of normalizedKalshi) {
-      const score = marketSimilarity(poly.title, `${kalshi.title} ${kalshi.subtitle || ''}`);
-      const dateGap =
-        poly.endDate && kalshi.close_time
-          ? Math.abs(new Date(poly.endDate) - new Date(kalshi.close_time)) / 86400000
-          : 0;
-      if (score >= 0.42 && dateGap <= 2 && (!best || score > best.score)) best = { kalshi, score, dateGap };
-    }
-    if (best) matches.push({ poly, ...best });
-  }
-  const priced = await Promise.all(
-    matches.slice(0, 8).map(async match => {
-      const books = await Promise.all(
-        match.poly.tokenIds.map(id =>
-          requestText('clob.polymarket.com', `/book?token_id=${encodeURIComponent(id)}`).then(JSON.parse),
-        ),
-      );
-      const quotes = books.map(book => ({
-        bid: Math.max(...(book.bids || []).map(order => Number(order.price)).filter(Number.isFinite)),
-        ask: Math.min(...(book.asks || []).map(order => Number(order.price)).filter(Number.isFinite)),
-      }));
-      let yesIndex = match.poly.outcomes.findIndex(outcome =>
-        /^(yes|up|higher|above)$/.test(String(outcome).toLowerCase()),
-      );
-      if (yesIndex < 0) yesIndex = 0;
-      const noIndex = yesIndex === 0 ? 1 : 0;
-      if (yesIndex < 0 || !quotes.every(quote => Number.isFinite(quote.bid) && Number.isFinite(quote.ask))) return null;
-      const kalshi = match.kalshi,
-        kalshiQuote = {
-          yesBid: kalshiPrice(kalshi, 'yes_bid'),
-          yesAsk: kalshiPrice(kalshi, 'yes_ask'),
-          noBid: kalshiPrice(kalshi, 'no_bid'),
-          noAsk: kalshiPrice(kalshi, 'no_ask'),
-        };
-      if (!Object.values(kalshiQuote).every(Number.isFinite)) return null;
-      return {
-        id: kalshi.ticker,
-        title: match.poly.title,
-        kalshiTitle: `${kalshi.title} ${kalshi.subtitle || ''}`.trim(),
-        endDate: match.poly.endDate,
-        confidence: match.score,
-        poly: {
-          yesBid: quotes[yesIndex].bid,
-          yesAsk: quotes[yesIndex].ask,
-          noBid: quotes[noIndex].bid,
-          noAsk: quotes[noIndex].ask,
-        },
-        kalshi: kalshiQuote,
-      };
-    }),
-  );
-  const markets = priced.filter(Boolean);
-  return { markets, source: 'Polymarket CLOB + Kalshi public API', asOf: new Date().toISOString() };
 }
 
 /* ---------- BTC cycle valuation: daily price + MVRV (CoinMetrics community) and CVDD (bitcoin-data.com) ---------- */
@@ -302,51 +194,6 @@ async function serveCycle(response) {
   }
 }
 
-// One refresh pulls ~1000 Kalshi markets plus up to 16 Polymarket order books, so share it for 45 s.
-async function servePredictionPairs(response) {
-  try {
-    json(response, 200, await cached('prediction-pairs', 45000, loadPredictionPairs));
-  } catch (error) {
-    json(response, 502, { error: 'Cross-venue data unavailable', detail: error.message });
-  }
-}
-
-function normalizedNumbers(text) {
-  return [
-    ...String(text)
-      .toLowerCase()
-      .matchAll(/\$?([0-9][0-9,]*(?:\.[0-9]+)?)\s*(k)?/g),
-  ]
-    .map(match => Math.round(Number(match[1].replace(/,/g, '')) * (match[2] ? 1000 : 1)))
-    .filter(number => number > 10);
-}
-
-function marketSimilarity(left, right) {
-  const leftNumbers = normalizedNumbers(left),
-    rightNumbers = normalizedNumbers(right);
-  if (leftNumbers.length && rightNumbers.length && !leftNumbers.some(number => rightNumbers.includes(number))) return 0;
-  const words = text =>
-    new Set(
-      String(text)
-        .toLowerCase()
-        .replace(/[^a-z0-9 ]/g, ' ')
-        .split(/\s+/)
-        .filter(word => word.length > 2 && !['will', 'the', 'before', 'after', 'price'].includes(word)),
-    );
-  const a = words(left),
-    b = words(right),
-    intersection = [...a].filter(word => b.has(word)).length,
-    union = new Set([...a, ...b]).size;
-  return union ? intersection / union : 0;
-}
-
-function kalshiPrice(market, field) {
-  const dollars = market[`${field}_dollars`];
-  if (dollars !== undefined && dollars !== null && dollars !== '') return Number(dollars);
-  const cents = market[field];
-  return cents === undefined || cents === null ? NaN : Number(cents) / 100;
-}
-
 // Static files are small and few, so keep each one (and its gzip copy) in memory, keyed by mtime.
 const staticCache = new Map();
 const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.json', '.svg']);
@@ -404,9 +251,7 @@ async function serveBinanceHealth(response) {
 const server = http.createServer((request, response) => {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.setHeader(name, value);
   const pathname = request.url.split('?')[0];
-  if (pathname === '/api/polymarket/trades') return proxyPolymarket(request, response);
   if (pathname === '/api/strategy/ibit') return serveIbit(response);
-  if (pathname === '/api/strategy/polymarket-pairs') return servePredictionPairs(response);
   if (pathname === '/api/cycle') return serveCycle(response);
   if (request.url.startsWith('/bapi/')) return relayRest(request, response);
   if (request.url.startsWith('/bstream/')) return relayStream(request, response);
@@ -428,4 +273,4 @@ if (require.main === module && process.env.RENDER_EXTERNAL_URL && process.env.KE
   ).unref();
 }
 
-module.exports = { server, normalizedNumbers, marketSimilarity, kalshiPrice, cached, loadCycleData };
+module.exports = { server, cached, loadCycleData };

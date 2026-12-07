@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="automation.css" />
     <link rel="stylesheet" href="macro4d.css" />
     <link rel="stylesheet" href="cycle.css" />
+    <link rel="stylesheet" href="factor.css" />
     <link rel="stylesheet" href="mobile.css" />
   </head>
   <body>
@@ -24,6 +25,7 @@
       <nav>
         <button class="nav-active" data-i18n="terminal">交易终端</button>
         <button data-scroll="strategy" data-i18n="strategy">策略引擎</button>
+        <button data-scroll="factorLab">因子向量</button>
         <button data-scroll="cycle">周期顶底</button>
         <button data-scroll="strategyLab">策略实验室</button>
         <button data-scroll="alerts" data-i18n="alerts">警报中心</button>
@@ -404,6 +406,95 @@
         </div>
       </section>
 
+      <section class="factor-panel panel" id="factorLab">
+        <div class="panel-head">
+          <div><span class="section-index">FX</span><b>因子向量分析 · 加减乘除组合挖掘</b></div>
+          <small id="factorStatus">等待数据</small>
+        </div>
+        <div class="factor-toolbar">
+          <div class="factor-seg" id="factorScope">
+            <button data-scope="all" class="active">K 线 + 衍生品</button><button data-scope="kline">仅 K 线（更长样本）</button>
+          </div>
+          <div class="factor-seg" id="factorOps">
+            <button data-op="add" class="active" title="A + B（滚动 Z 值相加）">＋</button
+            ><button data-op="sub" class="active" title="A − B（滚动 Z 值相减）">－</button
+            ><button data-op="mul" class="active" title="A × B（滚动 Z 值相乘，交互项）">×</button
+            ><button data-op="div" class="active" title="A ÷ B（滚动分位相除，两个方向都算）">÷</button>
+          </div>
+          <label
+            >预测周期
+            <select id="factorHorizon">
+              <option value="1">未来 1 根</option>
+              <option value="3" selected>未来 3 根</option>
+              <option value="6">未来 6 根</option>
+              <option value="12">未来 12 根</option>
+            </select></label
+          >
+          <button id="factorRefresh">重新拉取</button>
+        </div>
+        <div class="factor-summary" id="factorSummary"></div>
+        <div class="factor-prims" id="factorPrims"></div>
+        <div class="factor-layout">
+          <div class="factor-main">
+            <div class="factor-table-wrap">
+              <table class="heat-table factor-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>因子表达式</th>
+                    <th title="IS RankIC 为正 = 因子越高越看多">方向</th>
+                    <th>样本内 RankIC</th>
+                    <th>样本外 RankIC</th>
+                    <th title="样本内分 5 段的 RankIC 均值 ÷ 标准差（按选定方向）">ICIR</th>
+                    <th title="样本外按因子做多空（含手续费与滑点）vs 同期持有">样本外多空</th>
+                    <th title="最近一根已收盘 K 线的因子信号，-1 满仓空 ~ +1 满仓多">当前</th>
+                    <th>结论</th>
+                  </tr>
+                </thead>
+                <tbody id="factorTable"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="factor-side">
+            <div class="factor-detail-head">
+              <b id="factorDetailTitle">--</b><small id="factorDetailDesc">点击左侧任一因子查看</small>
+            </div>
+            <div class="factor-stats" id="factorDetailStats"></div>
+            <div class="factor-chart-head">
+              <span>因子多空净值（按样本内方向，含手续费与滑点）</span
+              ><span class="factor-legend"><i class="sw strat"></i>因子 <i class="sw hold"></i>同期持有</span>
+            </div>
+            <div class="factor-chart-wrap">
+              <canvas id="factorEquity" aria-label="所选因子的多空净值与同期持有对比"></canvas>
+              <div class="factor-tip" id="factorTip" hidden></div>
+            </div>
+            <div class="factor-chart-head">
+              <span>五分位未来收益（bp）· Q1 = 因子最看空 … Q5 = 最看多</span
+              ><span class="factor-legend"><i class="sw is"></i>样本内 <i class="sw oos"></i>样本外</span>
+            </div>
+            <div class="factor-quintiles" id="factorQuintiles"></div>
+          </div>
+        </div>
+        <div class="factor-bottom">
+          <div>
+            <div class="factor-chart-head">
+              <span>前 10 因子相关矩阵（样本内，按方向调整）· ★ = 进入合成因子</span>
+            </div>
+            <div class="factor-corr" id="factorCorr"></div>
+          </div>
+          <div class="factor-composite" id="factorComposite"></div>
+        </div>
+        <p class="quant-note factor-note">
+          ❕ 怎么算：先把手头数据做成平稳的「原语」——K 线 12 个（收益、动量、乖离、布林位置、波动、振幅、收盘位置、主动买占比、净流、量能、单笔金额）和
+          Binance 合约历史 7 个（OI 变化、OI/成交额、账户多空比、大户持仓比、合约主动买卖比、基差、资金费率），各自做 60
+          根滚动 Z 值（截尾 ±5）；然后两两做 ＋、－、×（在 Z 值上）和 ÷（在 60 根滚动分位上，避免除零，两个方向都算），连同原语本身构成候选因子。每个因子是一条时间向量，用它与「下一根开盘买入、持有
+          N 根」的收益做 Spearman 秩相关（RankIC）。<b>只用前 70% 样本排名和定方向</b>，后 30% 是从未参与挑选的样本外。
+          噪声线 = 在这么多候选里纯靠运气也能达到的 |IC|（Bonferroni 95%，有效样本按 N÷持有根数折算）；低于它的排名没有意义。
+          合成因子 = 越过噪声线的因子中贪心挑选互相 |ρ| &lt; 0.7 的最多 5 个，按样本内均值/标准差标准化后等权。衍生品数据统一滞后一个统计周期对齐，杜绝前视；它们只有约
+          30 天 / 500 个点，所以「K 线 + 衍生品」模式样本更短。仅供研究，候选越多越容易挖到假因子，请以样本外列为准。
+        </p>
+      </section>
+
       <section class="history-panel panel" id="historyAnalytics">
         <div class="panel-head">
           <div><span class="section-index">HP</span><b>历史分位与投资决策</b></div>
@@ -543,34 +634,6 @@
           <article class="lab-card">
             <div class="lab-card-head">
               <span>02</span>
-              <div><b>跨平台互补套利</b><small>POLYMARKET × KALSHI</small></div>
-            </div>
-            <div class="auto-source" id="pairAutoStatus">AUTO · CONNECTING GAMMA + CLOB</div>
-            <p>
-              在两个平台买入同一命题的相反结果。只有 YES + NO 的可成交成本低于 $1，并覆盖费用和滑点，才存在锁定边际。
-            </p>
-            <div class="strategy-tip">
-              ❕ 必须核对命题、截止时间和结算来源完全一致。相似但不相同的事件属于基差交易，不是无风险套利。
-            </div>
-            <div class="lab-fields">
-              <label
-                >UP 最优卖价<input id="upAskInput" type="number" min="0" max="1" step="0.001" placeholder="0.48"
-              /></label>
-              <label
-                >DOWN 最优卖价<input id="downAskInput" type="number" min="0" max="1" step="0.001" placeholder="0.49"
-              /></label>
-              <label>费用 + Gas ¢<input id="polyFeeInput" type="number" step="0.01" value="0.8" /></label>
-              <label>延迟冲击 ¢<input id="latencyCostInput" type="number" step="0.01" value="0.6" /></label>
-            </div>
-            <div class="lab-output">
-              <small>组合成本 / 每组净收益 / 收益率</small><strong id="pairResult">等待双边报价</strong
-              ><span id="pairSignal">NO SIGNAL</span>
-            </div>
-          </article>
-
-          <article class="lab-card">
-            <div class="lab-card-head">
-              <span>03</span>
               <div><b>公允价值与库存对冲</b><small>MARKET MAKING SIMULATOR</small></div>
             </div>
             <div class="auto-source" id="makerAutoStatus">AUTO · BINANCE ORDER BOOK</div>
@@ -597,47 +660,6 @@
               ><span id="makerSignal">PAPER QUOTES</span>
             </div>
           </article>
-        </div>
-        <div class="cross-venue">
-          <div class="cross-head">
-            <div><b>跨平台实时盘口比较</b><small>仅展示通过命题数字与到期日匹配的候选事件</small></div>
-            <select id="crossMarketSelect">
-              <option>正在载入匹配事件…</option>
-            </select>
-          </div>
-          <div class="venue-table-wrap">
-            <table class="venue-table">
-              <thead>
-                <tr>
-                  <th>平台</th>
-                  <th>YES 买一</th>
-                  <th>YES 卖一</th>
-                  <th>NO 买一</th>
-                  <th>NO 卖一</th>
-                  <th>数据状态</th>
-                </tr>
-              </thead>
-              <tbody id="venueQuotes">
-                <tr>
-                  <td colspan="6">等待公共盘口 API</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div class="arb-dashboard">
-            <div>
-              <small>路径 A</small><b>买 Poly YES + 买 Kalshi NO</b><strong id="routeAEdge">--</strong
-              ><span id="routeACost">--</span>
-            </div>
-            <div>
-              <small>路径 B</small><b>买 Kalshi YES + 买 Poly NO</b><strong id="routeBEdge">--</strong
-              ><span id="routeBCost">--</span>
-            </div>
-            <div class="arb-verdict">
-              <small>预估净利差</small><strong id="crossVenueEdge">--</strong><b id="crossVenueSignal">NO SIGNAL</b>
-              <p id="crossVenueReason">等待两个平台的真实可成交盘口。</p>
-            </div>
-          </div>
         </div>
         <div class="lab-warning">
           这些工具模拟策略数学结构，不代表你拥有 ETF
@@ -708,6 +730,7 @@
     <script src="backtest.js"></script>
     <script src="macro4d.js"></script>
     <script src="cycle.js"></script>
+    <script src="factor.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

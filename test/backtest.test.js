@@ -27,11 +27,11 @@ const PARAMS = { bbPeriod: 20, bbStd: 2, volExpansion: 1.05, trailAtr: 2.6, levC
 
 test('aggregate45 aligns to 45-minute boundaries and merges three 15m bars', () => {
   const m15 = 9e5, rows = [];
-  for (let i = 0; i < 10; i++) rows.push({ t: 27e5 * 10 + m15 * (i - 1), o: i, h: i + 1, l: i - 1, c: i + 0.5, v: 1, q: 2, tb: 1 });
+  for (let i = 0; i < 10; i++) rows.push({ t: 27e5 * 10 + m15 * (i - 1), o: i, h: i + 1, l: i - 1, c: i + 0.5, v: 1, q: 2, n: 4, tb: 1 });
   const out = bt.aggregate45(rows);
   assert.equal(out[0].t % 27e5, 0);
   assert.equal(out.length, 3);
-  assert.deepEqual(out[0], { t: rows[1].t, o: 1, h: 4, l: 0, c: 3.5, v: 3, q: 6, tb: 3 });
+  assert.deepEqual(out[0], { t: rows[1].t, o: 1, h: 4, l: 0, c: 3.5, v: 3, q: 6, n: 12, tb: 3 });
 });
 
 test('zScore needs 10 samples and is 0 for a flat series', () => {

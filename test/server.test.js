@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { validate } = require('../binance-relay.js');
-const { marketSimilarity, normalizedNumbers, kalshiPrice, cached } = require('../server.js');
+const { cached } = require('../server.js');
 
 const q = s => new URLSearchParams(s);
 const KLINES = ['symbol', 'interval', 'limit', 'endTime'];
@@ -21,18 +21,6 @@ test('relay rejects anything that would fragment the cache', () => {
   assert.equal(status('symbol=BTCUSDT&symbol=ETHUSDT&interval=1h'), 400);
   assert.equal(status('symbol=DOGEUSDT&interval=1h&limit=2'), 400);
   assert.equal(status('symbol=BTCUSDT&interval=7m&limit=2'), 400);
-});
-
-test('market matching requires the same strike numbers', () => {
-  assert.deepEqual(normalizedNumbers('Bitcoin above $100k'), [100000]);
-  assert.equal(marketSimilarity('Bitcoin above $100k on Friday', 'Bitcoin above 95,000 on Friday'), 0);
-  assert.ok(marketSimilarity('Bitcoin above $100k on Friday', 'Bitcoin above 100,000 Friday') > 0.42);
-});
-
-test('kalshiPrice prefers dollar fields and falls back to cents', () => {
-  assert.equal(kalshiPrice({ yes_bid_dollars: '0.4100' }, 'yes_bid'), 0.41);
-  assert.equal(kalshiPrice({ yes_bid: 37 }, 'yes_bid'), 0.37);
-  assert.ok(Number.isNaN(kalshiPrice({}, 'yes_bid')));
 });
 
 test('cached() merges concurrent callers and does not cache failures', async () => {
