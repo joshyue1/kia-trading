@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="macro4d.css" />
     <link rel="stylesheet" href="cycle.css" />
     <link rel="stylesheet" href="factor.css" />
+    <link rel="stylesheet" href="bot.css" />
     <link rel="stylesheet" href="mobile.css" />
   </head>
   <body>
@@ -25,6 +26,7 @@
       <nav>
         <button class="nav-active" data-i18n="terminal">交易终端</button>
         <button data-scroll="strategy" data-i18n="strategy">策略引擎</button>
+        <button data-scroll="kiaBot">0xKia Bot</button>
         <button data-scroll="factorLab">因子向量</button>
         <button data-scroll="cycle">周期顶底</button>
         <button data-scroll="strategyLab">策略实验室</button>
@@ -258,6 +260,38 @@
           <small>大户持仓多空比</small><strong id="topRatio">--</strong
           ><span id="topRatioHint">Binance 前 20% 账户</span>
         </article>
+      </section>
+
+      <section class="kia-panel panel" id="kiaBot">
+        <div class="panel-head">
+          <div><span class="section-index">0x</span><b>0xKia Bot · 自动交易机器人</b><span class="kia-badge">PAPER · 本金 $10,000</span></div>
+          <small id="kiaStatus">正在读取…</small>
+        </div>
+        <div class="kia-tiles" id="kiaTiles"></div>
+        <div class="kia-layout">
+          <div>
+            <div class="kia-sub">
+              <span>账户净值（每小时）· 圆点 = 平仓（绿赚红亏）</span
+              ><span class="factor-legend"><i class="sw strat"></i>0xKia <i class="sw hold"></i>11 币等权持有</span>
+            </div>
+            <div class="kia-chart-wrap">
+              <canvas id="kiaEquity" aria-label="0xKia Bot 账户净值与等权持有对比"></canvas>
+              <div class="factor-tip" id="kiaTip" hidden></div>
+            </div>
+          </div>
+          <div>
+            <div class="kia-sub"><span>当前持仓 · 点击展开买入理由</span></div>
+            <div id="kiaPositions"></div>
+            <div class="kia-sub kia-sub-gap"><span>11 个币本小时的判断 · 悬停看细节</span></div>
+            <div class="kia-symbols" id="kiaSymbols"></div>
+          </div>
+        </div>
+        <div class="kia-tabs" id="kiaTabs">
+          <button data-tab="daily" class="active">每日记录</button><button data-tab="trades">交易明细与理由</button
+          ><button data-tab="events">运行日志</button>
+        </div>
+        <div class="kia-log" id="kiaLog"></div>
+        <div class="kia-rules quant-note" id="kiaRules"></div>
       </section>
 
       <section class="quant-workbench panel" id="quantWorkbench">
@@ -745,6 +779,7 @@
     <script src="macro4d.js"></script>
     <script src="cycle.js"></script>
     <script src="factor.js"></script>
+    <script src="bot.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

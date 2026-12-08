@@ -184,6 +184,35 @@ const COARSE_OI_FRAMES = new Set(['1s', '1m']);
 const WARMUP_BARS = 200;
 const WALK_FORWARD_SPLIT = 0.7; // first 70% picks parameters, last 30% is held out
 
+// The enhanced strategy's rules for one closed bar, shared by the backtest and the paper bot (bot/engine.js),
+// so a live decision is exactly what the backtest would have done on that bar.
+function strategyEntry(row, series, i, params, enhanced, levGate) {
+  if (!(row.c > series.ema200[i] && row.h > series.upper[i])) return { signal: false, failed: [] };
+  const flow = series.flow[i],
+    z = levGate ? series.levZ[i] : null;
+  const checks = {
+    trend: row.c > series.ema50[i] && series.ema50[i] > series.ema200[i],
+    vol:
+      series.atr[i] >= series.avgAtr[i] * params.volExpansion ||
+      series.width[i] >= series.avgWidth[i] * params.volExpansion,
+    volume: row.v >= series.avgVolume[i] * 0.85,
+    flow: flow === null || flow > 0,
+    lev: z === null || z <= params.levCap,
+  };
+  const failed = enhanced ? Object.keys(checks).filter(k => !checks[k]) : [];
+  return { signal: true, failed };
+}
+// `highest` must already include this bar's high. Returns the exit reason, or null to keep holding.
+function strategyExit(row, series, i, params, enhanced, levGate, highest) {
+  if (row.c < series.ema200[i] && row.l < series.lower[i]) return 'band';
+  if (!enhanced) return null;
+  if (row.c < series.ema50[i]) return 'ema50';
+  if (row.c < highest - params.trailAtr * series.atr[i]) return 'trail';
+  const z = levGate ? series.levZ[i] : null;
+  if (z !== null && z > params.levCap + 0.55 && (series.flow[i] ?? 0) < 0) return 'overheat';
+  return null;
+}
+
 // options: { from, to } bar window to trade in (indicators still use all earlier bars), { slippage } per side.
 function simulateStrategy(rows, series, enhanced, params, frame, options = {}) {
   const from = Math.max(WARMUP_BARS, params.bbPeriod + 15, options.from ?? 0),
@@ -223,35 +252,19 @@ function simulateStrategy(rows, series, enhanced, params, frame, options = {}) {
       pending = null;
       // A signal on the window's last bar could never be filled inside the window.
       if (i < to - 1) {
-        const baseEntry = row.c > series.ema200[i] && row.h > series.upper[i],
-          baseExit = row.c < series.ema200[i] && row.l < series.lower[i];
-        if (!position && baseEntry) {
-          const flow = series.flow[i],
-            z = levGate ? series.levZ[i] : null;
-          const checks = {
-            trend: row.c > series.ema50[i] && series.ema50[i] > series.ema200[i],
-            vol:
-              series.atr[i] >= series.avgAtr[i] * params.volExpansion ||
-              series.width[i] >= series.avgWidth[i] * params.volExpansion,
-            volume: row.v >= series.avgVolume[i] * 0.85,
-            flow: flow === null || flow > 0,
-            lev: z === null || z <= params.levCap,
-          };
-          const failed = Object.keys(checks).filter(k => !checks[k]);
-          if (!enhanced || !failed.length) {
+        if (!position) {
+          const entry = strategyEntry(row, series, i, params, enhanced, levGate);
+          if (entry.signal && !entry.failed.length) {
             pending = 'BUY';
             signals[i] = 'BUY';
-          } else {
+          } else if (entry.signal) {
             filtered++;
-            failed.forEach(k => reasons[k]++);
+            entry.failed.forEach(k => reasons[k]++);
             signals[i] = 'FILTER';
           }
-        } else if (position) {
+        } else {
           highest = Math.max(highest, row.h);
-          const trailing = highest - params.trailAtr * series.atr[i];
-          const z = levGate ? series.levZ[i] : null;
-          const overheat = z !== null && z > params.levCap + 0.55 && (series.flow[i] ?? 0) < 0;
-          if (enhanced ? baseExit || row.c < series.ema50[i] || row.c < trailing || overheat : baseExit) {
+          if (strategyExit(row, series, i, params, enhanced, levGate, highest)) {
             pending = 'EXIT';
             signals[i] = 'EXIT';
           }
@@ -569,4 +582,4 @@ function initHeatmap() {
 
 // Lets `node --test` load the pure strategy functions; ignored in the browser.
 if (typeof module !== 'undefined')
-  module.exports = { parseKline, aggregate45, zScore, alignDerivatives, quantSeries, simulateStrategy, buyAndHold, gridFor, robustness, slippageFor, HEAT_BB, HEAT_VOL, FRAME_MS, OI_PERIOD, FEE, BACKTEST_BARS };
+  module.exports = { strategyEntry, strategyExit, parseKline, aggregate45, zScore, alignDerivatives, quantSeries, simulateStrategy, buyAndHold, gridFor, robustness, slippageFor, HEAT_BB, HEAT_VOL, FRAME_MS, OI_PERIOD, FEE, BACKTEST_BARS };

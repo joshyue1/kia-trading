@@ -10,6 +10,7 @@ ssh -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes "root@$HOST" '
   sudo -u bluetraders git pull -q --ff-only
   sudo -u bluetraders node --test test/*.test.js > /tmp/bluetraders-test.log 2>&1 || { tail -30 /tmp/bluetraders-test.log; echo "tests failed, not restarting"; exit 1; }
   systemctl restart bluetraders
+  if systemctl list-unit-files bluetraders-bot.service >/dev/null 2>&1; then systemctl restart bluetraders-bot; systemctl is-active bluetraders-bot; fi
   sleep 2
   systemctl is-active bluetraders
   sudo -u bluetraders git log --oneline -1

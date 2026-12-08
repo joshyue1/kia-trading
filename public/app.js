@@ -1318,6 +1318,7 @@ function init() {
   initHeatmap();
   initFactorLab();
   initFactorDecision();
+  initKia();
   initCycle();
   loadMarket().then(() => {
     loadDerivatives();

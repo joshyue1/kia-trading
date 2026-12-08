@@ -61,6 +61,25 @@ BTC / ETH 实时市场情报面板，包含 K 线、布林带、EMA 200、未平
 - 合成因子：越过噪声线、互相 |ρ| < 0.7 的最多 5 个因子，按样本内统计量标准化后等权
 - 合约历史只有约 30 天 / 500 个点，「K 线 + 衍生品」模式样本较短；不足 200 根时自动退回仅 K 线。合约数据统一滞后一个统计周期对齐，测试覆盖了无前视
 
+## 0xKia Bot（纸上交易机器人）
+
+独立进程 `bot/run.js`（systemd 服务 `bluetraders-bot`），本金 $10,000，每根 1h K 线收盘后 8 秒做一次决策；看板「0xKia Bot」栏目通过只读接口 `/api/bot` 展示净值、持仓、每日记录、每笔交易的买入理由和运行日志。
+
+- 信号：与看板回测相同的增强 BB+EMA200 策略（共用 `strategyEntry` / `strategyExit`，测试保证回放与回测逐笔一致），另需 4h 多头排列；因子决策看空时禁止开仓
+- 仓位：按风险定仓，打到初始 ATR 止损只亏净值 0.5%（因子看多时 0.75%），单币最高 1x / 1.5x，总仓位 ≤ 1.5x
+- 风控：日亏 3% 当日停止开仓；从高点回撤 15% 自动暂停，需手动恢复
+- 成交：Binance 永续标记价 + 分档滑点 + 0.05% 手续费 + 真实资金费率。**只有纸上交易，没有任何下单代码或 API 密钥**
+- 状态文件：`/var/lib/bluetraders-bot/bot-state.json`（不在 git 目录里，部署不会覆盖）。重新开始：`node bot/run.js --reset`（旧状态会归档）
+- 手动控制（在服务器上）：
+
+```bash
+echo '{"id":"'$(date +%s)'","action":"pause","reason":"..."}'   > /var/lib/bluetraders-bot/bot-control.json  # 暂停开仓
+echo '{"id":"'$(date +%s)'","action":"resume"}'                 > /var/lib/bluetraders-bot/bot-control.json  # 恢复
+echo '{"id":"'$(date +%s)'","action":"flatten"}'                > /var/lib/bluetraders-bot/bot-control.json  # 全部平仓并暂停
+```
+
+控制指令在下一个整点生效。
+
 ## 线上地址
 
 香港服务器：**https://185.116.89.115**（http 自动跳转到 https）。

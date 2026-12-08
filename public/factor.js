@@ -971,4 +971,6 @@ if (typeof module !== 'undefined' && typeof window === 'undefined')
     fxAnalyze,
     fxDecision,
     FX_DECISION_MIN_T,
+    FX_DECISION_FRAMES,
+    FX_DECISION_HORIZON,
   };

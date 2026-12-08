@@ -194,6 +194,37 @@ async function serveCycle(response) {
   }
 }
 
+/* ---------- 0xKia Bot (paper trading, separate process: bot/run.js) ---------- */
+// Read-only view of the bot's state file. Nothing here can place, cancel or change anything.
+const BOT_STATE = process.env.BOT_STATE || path.join(__dirname, 'data', 'bot-state.json');
+let botCache = null;
+function serveBot(response) {
+  fs.stat(BOT_STATE, (statError, stat) => {
+    if (statError) return json(response, statError.code === 'ENOENT' ? 404 : 500, { error: 'bot has not run yet' });
+    if (botCache && botCache.mtime === stat.mtimeMs) return json(response, 200, botCache.body);
+    fs.readFile(BOT_STATE, 'utf8', (error, text) => {
+      if (error) return json(response, 500, { error: 'bot state unreadable' });
+      try {
+        botCache = { mtime: stat.mtimeMs, body: botView(JSON.parse(text)) };
+        json(response, 200, botCache.body);
+      } catch {
+        json(response, 500, { error: 'bot state unreadable' });
+      }
+    });
+  });
+}
+function botView(state) {
+  const engine = require('./bot/engine');
+  return {
+    ...state,
+    summary: engine.summary(state),
+    daily: engine.dailyReport(state),
+    // hourly points are plenty for the chart, but keep the payload small
+    equity: state.equity.filter((_, i, a) => a.length <= 2000 || i % Math.ceil(a.length / 2000) === 0 || i === a.length - 1),
+    events: state.events.slice(0, 200),
+  };
+}
+
 // Static files are small and few, so keep each one (and its gzip copy) in memory, keyed by mtime.
 const staticCache = new Map();
 const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.json', '.svg']);
@@ -253,6 +284,7 @@ const server = http.createServer((request, response) => {
   const pathname = request.url.split('?')[0];
   if (pathname === '/api/strategy/ibit') return serveIbit(response);
   if (pathname === '/api/cycle') return serveCycle(response);
+  if (pathname === '/api/bot') return serveBot(response);
   if (request.url.startsWith('/bapi/')) return relayRest(request, response);
   if (request.url.startsWith('/bstream/')) return relayStream(request, response);
   if (pathname === '/api/health') return json(response, 200, { status: 'ok', uptime: Math.round(process.uptime()) });

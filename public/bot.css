@@ -1,0 +1,256 @@
+/* 0xKia Bot panel — reuses .heat-table, .verdict, .sw from macro4d.css / factor.css */
+.kia-panel {
+  border-left: 1px solid var(--line);
+}
+.kia-badge {
+  margin-left: 8px;
+  padding: 2px 6px;
+  border: 1px solid #f5bd5744;
+  color: var(--amber);
+  font: 9px var(--mono);
+}
+.kia-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+}
+.kia-tiles > div {
+  padding: 14px 18px;
+  border-right: 1px solid var(--line);
+}
+.kia-tiles > div:last-child {
+  border-right: 0;
+}
+.kia-tiles small,
+.kia-tiles span {
+  display: block;
+  color: var(--muted);
+  font: 9px/1.5 var(--mono);
+}
+.kia-tiles span span,
+.kia-tiles span b {
+  display: inline;
+}
+.kia-tiles strong {
+  display: block;
+  margin: 6px 0 4px;
+  font: 20px var(--mono);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.kia-panel .pos {
+  color: var(--green);
+}
+.kia-panel .neg {
+  color: var(--red);
+}
+.kia-panel .warn {
+  color: var(--amber);
+}
+.kia-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  border-bottom: 1px solid var(--line);
+}
+.kia-layout > div {
+  padding: 12px 18px;
+  min-width: 0;
+}
+.kia-layout > div:first-child {
+  border-right: 1px solid var(--line);
+}
+.kia-sub {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 4px 0 8px;
+  color: var(--muted);
+  font: 9px var(--mono);
+}
+.kia-chart-wrap {
+  position: relative;
+}
+#kiaEquity {
+  display: block;
+  width: 100%;
+  height: 190px;
+}
+.kia-sub-gap {
+  margin-top: 14px;
+}
+.kia-symbols {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 6px;
+}
+.kia-sym {
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: 9px/1.5 var(--mono);
+  cursor: help;
+}
+.kia-sym.held {
+  border-color: var(--lime);
+}
+.kia-sym b {
+  display: block;
+  font-size: 10px;
+}
+.kia-sym span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.kia-sym small {
+  color: var(--muted);
+}
+.kia-pos,
+.kia-trade {
+  border-bottom: 1px solid var(--line);
+  font: 10px var(--mono);
+}
+.kia-pos summary,
+.kia-trade summary {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 2px;
+  cursor: pointer;
+  list-style: none;
+}
+.kia-pos summary {
+  grid-template-columns: 48px 1.3fr 1.6fr 1fr 90px;
+}
+.kia-trade summary {
+  grid-template-columns: 48px 1.4fr 1.6fr 1fr 1fr 130px;
+}
+.kia-pos summary::-webkit-details-marker,
+.kia-trade summary::-webkit-details-marker {
+  display: none;
+}
+.kia-pos summary:hover,
+.kia-trade summary:hover {
+  background: #0d2945;
+}
+.kia-pos summary span,
+.kia-trade summary span {
+  color: #9fb7ca;
+}
+.kia-pos strong,
+.kia-trade strong {
+  text-align: right;
+  font-weight: 400;
+}
+.kia-pos > small,
+.kia-trade > small {
+  display: block;
+  padding: 0 2px 4px;
+  color: var(--muted);
+  font-size: 9px;
+}
+.kia-why {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  color: #c9d8e6;
+  font: 10px/1.7 var(--mono);
+}
+.kia-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 12px 18px 0;
+}
+.kia-tabs button {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  background: #07182b;
+  color: var(--muted);
+  font: 10px var(--mono);
+}
+.kia-tabs button.active {
+  color: var(--text);
+  border-color: var(--lime);
+  background: #0d2945;
+}
+.kia-log {
+  max-height: 420px;
+  overflow: auto;
+  padding: 8px 18px 14px;
+}
+.kia-table td small {
+  color: var(--muted);
+}
+.kia-event {
+  display: grid;
+  grid-template-columns: 80px 40px 48px 1fr;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid #ffffff0d;
+  font: 10px/1.5 var(--mono);
+}
+.kia-event time {
+  color: var(--muted);
+}
+.kia-event p {
+  margin: 0;
+  color: #c9d8e6;
+}
+.kia-event.buy b {
+  color: var(--green);
+}
+.kia-event.exit b {
+  color: var(--lime);
+}
+.kia-event.filter b,
+.kia-event.stale b {
+  color: var(--muted);
+}
+.kia-event.breaker b,
+.kia-event.pause b,
+.kia-event.error b {
+  color: var(--red);
+}
+.kia-empty {
+  padding: 22px 0;
+  color: var(--muted);
+  font: 10px var(--mono);
+  text-align: center;
+}
+.kia-rules {
+  padding: 12px 20px 16px;
+  color: #9fb7ca;
+  font-size: 10px;
+  line-height: 1.7;
+}
+.kia-rules b {
+  color: var(--text);
+}
+.kia-rules p {
+  margin: 6px 0;
+}
+.kia-rules ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+@media (max-width: 1100px) {
+  .kia-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .kia-layout {
+    grid-template-columns: 1fr;
+  }
+  .kia-layout > div:first-child {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .kia-trade summary,
+  .kia-pos summary {
+    grid-template-columns: 48px 1fr 1fr;
+  }
+}
+@media (max-width: 600px) {
+  .kia-tiles {
+    grid-template-columns: 1fr;
+  }
+}
