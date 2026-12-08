@@ -493,6 +493,9 @@ function fxAnalyze(rows, deriv, frame, opts = {}) {
 // cleared the noise line in-sample AND kept its edge out of sample. Everything else is reported, not traded.
 const FX_DECISION_FRAMES = ['15m', '1h', '4h'];
 const FX_DECISION_HORIZON = 3;
+// Futures history stops at ~500 points, which makes the multiple-testing line far too high to ever clear. The decision
+// therefore uses kline factors only, on a much longer sample; the factor panel still shows the futures factors.
+const FX_DECISION_BARS = 5000;
 const FX_DECISION_MIN_T = 1.5; // out-of-sample IC t-stat a frame needs before its reading counts
 function fxFrameStatus(result) {
   const c = result?.composite;
@@ -517,6 +520,7 @@ function fxDecision(entries) {
       oosT: c ? c.oosT : null,
       members: c ? c.members : [],
       scope: result?.scope || null,
+      bars: result?.bars ?? null,
       noise: result?.noise ?? null,
     };
   });
@@ -564,16 +568,17 @@ const fx = {
   timer: null,
   key: null,
 };
-async function fxLoadData(symbol, frame, force) {
+async function fxLoadData(symbol, frame, force, bars = FX_BT.BACKTEST_BARS, withDeriv = true) {
   const key = `${symbol}:${frame}`,
-    hit = fx.cache.get(key);
+    cacheKey = `${key}:${bars}:${withDeriv ? 'd' : 'k'}`,
+    hit = fx.cache.get(cacheKey);
   if (!force && hit && Date.now() - hit.at <= 300000) return hit;
   const period = FX_BT.OI_PERIOD[frame],
     series = name => `${FDAPI}/${name}?symbol=${symbol}&period=${period}&limit=500`,
-    grab = url => getJSON(url).catch(() => []),
-    useLive = !force && state.candlesKey === key && state.candles.length >= 300;
+    grab = url => (withDeriv ? getJSON(url).catch(() => []) : Promise.resolve([])),
+    useLive = !force && bars === FX_BT.BACKTEST_BARS && state.candlesKey === key && state.candles.length >= 300;
   const [rows, oi, ls, top, taker, basis, funding] = await Promise.all([
-    useLive ? Promise.resolve(state.candles.slice()) : fetchKlines(symbol, frame, FX_BT.BACKTEST_BARS),
+    useLive ? Promise.resolve(state.candles.slice()) : fetchKlines(symbol, frame, bars),
     grab(series('openInterestHist')),
     grab(series('globalLongShortAccountRatio')),
     grab(series('topLongShortPositionRatio')),
@@ -595,7 +600,7 @@ async function fxLoadData(symbol, frame, force) {
       funding: list(funding, r => ({ t: +r.fundingTime, v: +r.fundingRate })),
     },
   };
-  fx.cache.set(key, data);
+  fx.cache.set(cacheKey, data);
   return data;
 }
 async function runFactorLab(force = false) {
@@ -881,14 +886,14 @@ async function runFactorDecision() {
   $('fxdMeta').textContent = `正在扫描 ${FX_DECISION_FRAMES.join(' / ')}…`;
   for (const frame of FX_DECISION_FRAMES) {
     try {
-      const data = await fxLoadData(symbol, frame, false);
+      const data = await fxLoadData(symbol, frame, false, FX_DECISION_BARS, false);
       if (token !== fxd.token) return;
       await new Promise(r => setTimeout(r, 0)); // keep the page responsive between frames
       entries.push({
         frame,
         result: fxAnalyze(data.rows, data.deriv, frame, {
           horizon: FX_DECISION_HORIZON,
-          scope: 'all',
+          scope: 'kline',
           slippage: FX_BT.slippageFor(symbol),
         }),
       });
@@ -917,7 +922,7 @@ function renderFactorDecision() {
   $('fxdLabel').style.color = tone;
   $('fxdScore').textContent = d.score === null ? '无有效周期' : `${d.score >= 0 ? '+' : ''}${d.score.toFixed(2)} / ±1`;
   $('fxdReason').textContent = d.reason;
-  $('fxdMeta').textContent = `${fxd.symbol.replace('USDT', '')} · 预测未来 ${FX_DECISION_HORIZON} 根 · ${fxd.at.toLocaleTimeString()} 更新 · 每 15 分钟重算`;
+  $('fxdMeta').textContent = `${fxd.symbol.replace('USDT', '')} · 仅 K 线因子 · 每周期最多 ${FX_DECISION_BARS} 根 · 预测未来 ${FX_DECISION_HORIZON} 根 · ${fxd.at.toLocaleTimeString()} 更新 · 每 15 分钟重算`;
   $('fxdFrames').innerHTML = d.frames
     .map(f => {
       const s = f.signal,
@@ -929,8 +934,8 @@ function renderFactorDecision() {
         detail = f.error
           ? escapeHtml(f.error)
           : f.oosIC === null
-            ? `噪声线 ${f.noise === null ? '--' : f.noise.toFixed(3)}${f.scope === 'kline' ? ' · 仅 K 线' : ''}`
-            : `样本外 IC ${fxIc(f.oosIC)} · t ${f.oosT.toFixed(1)} · ${f.members.length} 因子${f.scope === 'kline' ? ' · 仅 K 线' : ''}`,
+            ? `噪声线 ${f.noise === null ? '--' : f.noise.toFixed(3)} · ${f.bars ?? '--'} 根`
+            : `样本外 IC ${fxIc(f.oosIC)} · t ${f.oosT.toFixed(1)} · ${f.members.length} 因子 · ${f.bars} 根`,
         title = f.members.length ? `合成成分：\n${f.members.join('\n')}` : '点击切换主图周期，在下方因子板块查看明细';
       return `<button class="fxd-frame${f.valid ? ' valid' : ''}" data-frame="${f.frame}" title="${escapeHtml(title)}"><div><b>${f.frame}</b><span class="verdict ${f.tone}">${f.status}</span></div><div class="fxd-meter">${meter}</div><div class="fxd-read">${fxSignalHtml(s)}<small>${detail}</small></div></button>`;
     })
