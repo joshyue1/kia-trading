@@ -63,14 +63,14 @@ BTC / ETH 实时市场情报面板，包含 K 线、布林带、EMA 200、未平
 
 ## 0xKia Bot（纸上交易机器人）
 
-独立进程 `bot/run.js`（systemd 服务 `bluetraders-bot`），本金 $10,000，每根 1h K 线收盘后 8 秒做一次决策；看板「0xKia Bot」栏目通过只读接口 `/api/bot` 展示净值、持仓、每日记录、每笔交易的买入理由和运行日志。
+独立进程 `bot/run.js`（systemd 服务 `bluetraders-bot`），两个互相独立的纸上账户，各 $10,000。看板「0xKia Bot」栏目可切换账户，通过只读接口 `/api/bot`（`?account=scalp` 为影子账户）展示净值、持仓、每日记录、每笔交易的买入理由和运行日志。
 
-- 信号：与看板回测相同的增强 BB+EMA200 策略（共用 `strategyEntry` / `strategyExit`，测试保证回放与回测逐笔一致），另需 4h 多头排列；因子决策看空时禁止开仓
-- 仓位：按风险定仓，打到初始 ATR 止损只亏净值 0.5%（因子看多时 0.75%），单币最高 1x / 1.5x，总仓位 ≤ 1.5x
-- 风控：日亏 3% 当日停止开仓；从高点回撤 15% 自动暂停，需手动恢复
-- 成交：Binance 永续标记价 + 分档滑点 + 0.05% 手续费 + 真实资金费率。**只有纸上交易，没有任何下单代码或 API 密钥**
-- 状态文件：`/var/lib/bluetraders-bot/bot-state.json`（不在 git 目录里，部署不会覆盖）。重新开始：`node bot/run.js --reset`（旧状态会归档）
-- 手动控制（在服务器上）：
+- **主账户 · 趋势 1h**：每根 1h K 线收盘后 6 秒决策，只做多。与看板回测相同的增强 BB+EMA200 策略（共用 `strategyEntry` / `strategyExit`，测试保证回放与回测逐笔一致），另需 4h 多头排列。打到初始 ATR 止损只亏净值 0.5%（因子看多时 0.75%），单币最高 1x / 1.5x
+- **影子账户 · 短线 5m**：每分钟检查实时标记价，触及止损立即平仓；每根 5m K 线收盘后决策，多空双向（做空规则为做多规则的镜像），必须与 1h 趋势同向。风险 0.25%（因子同向 0.4%），单币最高 0.75x / 1x。过去 90 天真实数据回放中 5m / 15m / 30m 短线扣费后均亏损，所以与主账户资金分开，用新数据验证
+- 两个账户共用：因子决策反向时禁止开仓；每币同时一笔；总仓位 ≤ 1.5x；日亏 3% 当日停开新仓；从高点回撤 15% 自动暂停，需手动恢复
+- 成交：Binance 永续标记价 ± 分档滑点 + 0.05% 手续费 + 真实资金费率（多头付正费率，空头收）。**只有纸上交易，没有任何下单代码或 API 密钥**
+- 状态文件：`/var/lib/bluetraders-bot/bot-state.json`（主）与 `bot-scalp-state.json`（影子），不在 git 目录里，部署不会覆盖。重新开始：`node bot/run.js --reset`（旧状态会归档）
+- 手动控制（在服务器上，对两个账户同时生效）：
 
 ```bash
 echo '{"id":"'$(date +%s)'","action":"pause","reason":"..."}'   > /var/lib/bluetraders-bot/bot-control.json  # 暂停开仓
@@ -78,7 +78,7 @@ echo '{"id":"'$(date +%s)'","action":"resume"}'                 > /var/lib/bluet
 echo '{"id":"'$(date +%s)'","action":"flatten"}'                > /var/lib/bluetraders-bot/bot-control.json  # 全部平仓并暂停
 ```
 
-控制指令在下一个整点生效。
+影子账户下一分钟生效，主账户下一个整点生效。
 
 ## 线上地址
 

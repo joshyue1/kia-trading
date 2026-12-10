@@ -254,3 +254,27 @@
     grid-template-columns: 1fr;
   }
 }
+.kia-accounts {
+  display: flex;
+  gap: 4px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.kia-accounts button {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  background: #07182b;
+  color: var(--muted);
+  font: 10px var(--mono);
+}
+.kia-accounts button.active {
+  color: var(--text);
+  border-color: var(--lime);
+  background: #0d2945;
+}
+.kia-warn {
+  padding: 8px 10px;
+  border-left: 2px solid var(--amber);
+  background: #102942;
+  color: #c9d8e6;
+}

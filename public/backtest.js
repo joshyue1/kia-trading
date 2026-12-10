@@ -185,31 +185,41 @@ const WARMUP_BARS = 200;
 const WALK_FORWARD_SPLIT = 0.7; // first 70% picks parameters, last 30% is held out
 
 // The enhanced strategy's rules for one closed bar, shared by the backtest and the paper bot (bot/engine.js),
-// so a live decision is exactly what the backtest would have done on that bar.
-function strategyEntry(row, series, i, params, enhanced, levGate) {
-  if (!(row.c > series.ema200[i] && row.h > series.upper[i])) return { signal: false, failed: [] };
+// so a live decision is exactly what the backtest would have done on that bar. side = 1 long, -1 short (the short
+// rules are the long rules mirrored: break the lower band below EMA200, EMA50 < EMA200, net taker selling).
+function strategyEntry(row, series, i, params, enhanced, levGate, side = 1) {
+  const breakout =
+    side > 0 ? row.c > series.ema200[i] && row.h > series.upper[i] : row.c < series.ema200[i] && row.l < series.lower[i];
+  if (!breakout) return { signal: false, failed: [] };
   const flow = series.flow[i],
     z = levGate ? series.levZ[i] : null;
   const checks = {
-    trend: row.c > series.ema50[i] && series.ema50[i] > series.ema200[i],
+    trend:
+      side > 0
+        ? row.c > series.ema50[i] && series.ema50[i] > series.ema200[i]
+        : row.c < series.ema50[i] && series.ema50[i] < series.ema200[i],
     vol:
       series.atr[i] >= series.avgAtr[i] * params.volExpansion ||
       series.width[i] >= series.avgWidth[i] * params.volExpansion,
     volume: row.v >= series.avgVolume[i] * 0.85,
-    flow: flow === null || flow > 0,
+    flow: flow === null || (side > 0 ? flow > 0 : flow < 0),
     lev: z === null || z <= params.levCap,
   };
   const failed = enhanced ? Object.keys(checks).filter(k => !checks[k]) : [];
   return { signal: true, failed };
 }
-// `highest` must already include this bar's high. Returns the exit reason, or null to keep holding.
-function strategyExit(row, series, i, params, enhanced, levGate, highest) {
-  if (row.c < series.ema200[i] && row.l < series.lower[i]) return 'band';
+// `extreme` = highest high (long) / lowest low (short) since entry, already including this bar.
+// Returns the exit reason, or null to keep holding.
+function strategyExit(row, series, i, params, enhanced, levGate, extreme, side = 1) {
+  if (side > 0 ? row.c < series.ema200[i] && row.l < series.lower[i] : row.c > series.ema200[i] && row.h > series.upper[i])
+    return 'band';
   if (!enhanced) return null;
-  if (row.c < series.ema50[i]) return 'ema50';
-  if (row.c < highest - params.trailAtr * series.atr[i]) return 'trail';
+  if (side > 0 ? row.c < series.ema50[i] : row.c > series.ema50[i]) return 'ema50';
+  if (side > 0 ? row.c < extreme - params.trailAtr * series.atr[i] : row.c > extreme + params.trailAtr * series.atr[i])
+    return 'trail';
   const z = levGate ? series.levZ[i] : null;
-  if (z !== null && z > params.levCap + 0.55 && (series.flow[i] ?? 0) < 0) return 'overheat';
+  if (z !== null && z > params.levCap + 0.55 && (side > 0 ? (series.flow[i] ?? 0) < 0 : (series.flow[i] ?? 0) > 0))
+    return 'overheat';
   return null;
 }
 

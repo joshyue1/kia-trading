@@ -264,15 +264,19 @@
 
       <section class="kia-panel panel" id="kiaBot">
         <div class="panel-head">
-          <div><span class="section-index">0x</span><b>0xKia Bot · 自动交易机器人</b><span class="kia-badge">PAPER · 本金 $10,000</span></div>
+          <div><span class="section-index">0x</span><b>0xKia Bot · 自动交易机器人</b><span class="kia-badge">PAPER · 每个账户本金 $10,000</span></div>
           <small id="kiaStatus">正在读取…</small>
+        </div>
+        <div class="kia-accounts" id="kiaAccounts">
+          <button data-account="main" class="active">主账户 · 趋势 1h（只做多）</button
+          ><button data-account="scalp">影子账户 · 短线 5m（多空 · 每分钟止损）</button>
         </div>
         <div class="kia-tiles" id="kiaTiles"></div>
         <div class="kia-layout">
           <div>
             <div class="kia-sub">
-              <span>账户净值（每小时）· 圆点 = 平仓（绿赚红亏）</span
-              ><span class="factor-legend"><i class="sw strat"></i>0xKia <i class="sw hold"></i>11 币等权持有</span>
+              <span>账户净值 · 圆点 = 平仓（绿赚红亏）</span
+              ><span class="factor-legend"><i class="sw strat"></i>本账户 <i class="sw hold"></i>11 币等权持有</span>
             </div>
             <div class="kia-chart-wrap">
               <canvas id="kiaEquity" aria-label="0xKia Bot 账户净值与等权持有对比"></canvas>
@@ -282,7 +286,7 @@
           <div>
             <div class="kia-sub"><span>当前持仓 · 点击展开买入理由</span></div>
             <div id="kiaPositions"></div>
-            <div class="kia-sub kia-sub-gap"><span>11 个币本小时的判断 · 悬停看细节</span></div>
+            <div class="kia-sub kia-sub-gap"><span>11 个币最新一根 K 线的判断 · 悬停看细节</span></div>
             <div class="kia-symbols" id="kiaSymbols"></div>
           </div>
         </div>

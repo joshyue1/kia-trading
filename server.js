@@ -195,31 +195,40 @@ async function serveCycle(response) {
 }
 
 /* ---------- 0xKia Bot (paper trading, separate process: bot/run.js) ---------- */
-// Read-only view of the bot's state file. Nothing here can place, cancel or change anything.
+// Read-only view of the bot's two state files. Nothing here can place, cancel or change anything.
+//   GET /api/bot                main account (1h trend)
+//   GET /api/bot?account=scalp  shadow account (5m short-term)
 const BOT_STATE = process.env.BOT_STATE || path.join(__dirname, 'data', 'bot-state.json');
-let botCache = null;
-function serveBot(response) {
-  fs.stat(BOT_STATE, (statError, stat) => {
+const BOT_FILES = { main: BOT_STATE, scalp: path.join(path.dirname(BOT_STATE), 'bot-scalp-state.json') };
+const botCache = new Map();
+function serveBot(request, response) {
+  const account = new URL(request.url, 'http://local').searchParams.get('account') || 'main',
+    file = BOT_FILES[account];
+  if (!file) return json(response, 400, { error: 'unknown account' });
+  fs.stat(file, (statError, stat) => {
     if (statError) return json(response, statError.code === 'ENOENT' ? 404 : 500, { error: 'bot has not run yet' });
-    if (botCache && botCache.mtime === stat.mtimeMs) return json(response, 200, botCache.body);
-    fs.readFile(BOT_STATE, 'utf8', (error, text) => {
+    const hit = botCache.get(file);
+    if (hit && hit.mtime === stat.mtimeMs) return json(response, 200, hit.body);
+    fs.readFile(file, 'utf8', (error, text) => {
       if (error) return json(response, 500, { error: 'bot state unreadable' });
       try {
-        botCache = { mtime: stat.mtimeMs, body: botView(JSON.parse(text)) };
-        json(response, 200, botCache.body);
+        const body = { account, ...botView(JSON.parse(text)) };
+        botCache.set(file, { mtime: stat.mtimeMs, body });
+        json(response, 200, body);
       } catch {
         json(response, 500, { error: 'bot state unreadable' });
       }
     });
   });
 }
-function botView(state) {
-  const engine = require('./bot/engine');
+function botView(raw) {
+  const engine = require('./bot/engine'),
+    state = engine.migrate(raw); // the bot may still be on the previous state version for a moment after a deploy
   return {
     ...state,
     summary: engine.summary(state),
     daily: engine.dailyReport(state),
-    // hourly points are plenty for the chart, but keep the payload small
+    // plenty for the chart, but keep the payload small
     equity: state.equity.filter((_, i, a) => a.length <= 2000 || i % Math.ceil(a.length / 2000) === 0 || i === a.length - 1),
     events: state.events.slice(0, 200),
   };
@@ -284,7 +293,7 @@ const server = http.createServer((request, response) => {
   const pathname = request.url.split('?')[0];
   if (pathname === '/api/strategy/ibit') return serveIbit(response);
   if (pathname === '/api/cycle') return serveCycle(response);
-  if (pathname === '/api/bot') return serveBot(response);
+  if (pathname === '/api/bot') return serveBot(request, response);
   if (request.url.startsWith('/bapi/')) return relayRest(request, response);
   if (request.url.startsWith('/bstream/')) return relayStream(request, response);
   if (pathname === '/api/health') return json(response, 200, { status: 'ok', uptime: Math.round(process.uptime()) });
