@@ -11,9 +11,12 @@ const { promisify } = require('util');
 const gzip = promisify(zlib.gzip);
 
 const USER_AGENT = 'Bluetraders/1.1';
-const SYMBOLS = new Set(
-  ['BTC', 'ETH', 'SUI', 'SOL', 'ZEC', 'NEAR', 'XRP', 'BNB', 'HYPE', 'TRX', 'WLD'].map(asset => `${asset}USDT`),
-);
+// MSTR and CRCL are equity perpetuals: Binance lists them on USD-M futures only, with no spot market.
+const FUTURES_ONLY = new Set(['MSTRUSDT', 'CRCLUSDT']);
+const SYMBOLS = new Set([
+  ...['BTC', 'ETH', 'SUI', 'SOL', 'ZEC', 'NEAR', 'XRP', 'BNB', 'HYPE', 'TRX', 'WLD'].map(asset => `${asset}USDT`),
+  ...FUTURES_ONLY,
+]);
 const INTERVALS = new Set([
   '1s',
   '1m',
@@ -58,6 +61,8 @@ const UPSTREAM = {
       'ticker/24hr': { ttl: 5000, params: SYM },
       fundingRate: { ttl: 300000, params: ['symbol', 'limit'] },
       fundingInfo: { ttl: 3600000, params: [] },
+      depth: { ttl: 1500, params: ['symbol', 'limit'] },
+      'ticker/price': { ttl: 2000, params: SYM },
       klines: { ttl: 3000, params: ['symbol', 'interval', 'limit', 'endTime'] },
       aggTrades: { ttl: 1000, params: ['symbol', 'limit'] },
       ping: { ttl: 5000, params: [] },
@@ -198,7 +203,9 @@ async function resolve(pathWithQuery) {
   } catch {
     return reject(400, 'Bad path');
   }
-  const [, prefix, venue, ...rest] = incoming.pathname.split('/');
+  let [, prefix, venue, ...rest] = incoming.pathname.split('/');
+  // Spot requests for a futures-only symbol are served from the same endpoint on USD-M futures (same response shape).
+  if (venue === 'spot' && FUTURES_ONLY.has(incoming.searchParams.get('symbol'))) venue = 'fapi';
   const endpoint = rest.join('/'),
     upstream = prefix === 'bapi' && Object.hasOwn(UPSTREAM, venue) ? UPSTREAM[venue] : null,
     spec = upstream && Object.hasOwn(upstream.endpoints, endpoint) ? upstream.endpoints[endpoint] : null;
@@ -334,7 +341,14 @@ function klineStream(symbol, interval) {
   const stream = { clients: new Set(), last: null, stopped: false, socket: null, pending: null, timer: null };
   const connect = () => {
     if (stream.stopped) return;
-    const socket = new WebSocket(`wss://stream.binance.com:9443/ws/${symbol.toLowerCase()}@kline_${interval}`);
+    // USD-M klines only arrive on the combined-stream path ({stream, data} envelope, unwrapped below);
+    // /market/ws/<symbol>@kline accepts the socket but stays silent.
+    const futures = FUTURES_ONLY.has(symbol),
+      socket = new WebSocket(
+        futures
+          ? `wss://fstream.binance.com/market/stream?streams=${symbol.toLowerCase()}@kline_${interval}`
+          : `wss://stream.binance.com:9443/ws/${symbol.toLowerCase()}@kline_${interval}`,
+      );
     stream.socket = socket;
     // Binance pushes kline updates at least every 2 s while a socket is healthy. If the socket stays open
     // but goes silent (half-open TCP, upstream hiccup), close it so onclose reconnects.
@@ -344,13 +358,17 @@ function klineStream(symbol, interval) {
     }, 5000);
     socket.onmessage = event => {
       lastMessage = Date.now();
-      let closed;
+      let closed, payload;
       try {
-        closed = JSON.parse(event.data).k?.x;
+        const message = JSON.parse(event.data),
+          kline = futures ? message.data : message;
+        if (!kline?.k) return;
+        closed = kline.k.x;
+        payload = futures ? JSON.stringify(kline) : event.data;
       } catch {
         return;
       }
-      stream.pending = event.data;
+      stream.pending = payload;
       // Forward at most twice a second; a closed candle (k.x) goes out immediately.
       if (closed) {
         clearTimeout(stream.timer);

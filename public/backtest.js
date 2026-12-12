@@ -530,7 +530,7 @@ async function runHeatmap() {
   heat.running = true;
   heat.frame = frame;
   heat.results = {};
-  $('heatStatus').textContent = '计算中 0/11';
+  $('heatStatus').textContent = `计算中 0/${allSymbols.length}`;
   renderHeatmap();
   let done = 0;
   const order = [heat.selected, ...allSymbols.filter(s => s !== heat.selected)];
@@ -562,7 +562,7 @@ async function runHeatmap() {
       console.warn('heatmap data unavailable', symbol, error);
     }
     if (token !== heat.token) return;
-    $('heatStatus').textContent = `计算中 ${++done}/11`;
+    $('heatStatus').textContent = `计算中 ${++done}/${allSymbols.length}`;
     renderHeatmap();
     await new Promise(r => setTimeout(r, 0)); // keep the page responsive between assets
   }

@@ -12,7 +12,7 @@ BTC / ETH 实时市场情报面板，包含 K 线、布林带、EMA 200、未平
 - OI、资金费率、多空比、主动买卖比：Binance USD-M Futures 公共接口
 - 45 分钟周期：由 15 分钟 K 线在浏览器内聚合
 - 综合信号：趋势、动能、杠杆健康、主动资金流和波动率的规则化加权评分
-- 二级观察池：SUI、SOL、ZEC、NEAR、XRP、BNB、HYPE、TRX、WLD
+- 二级观察池：SUI、SOL、ZEC、NEAR、XRP、BNB、HYPE、TRX、WLD、MSTR、CRCL（MSTR、CRCL 是 Binance U 本位股票永续，没有现货，K 线、行情、盘口改走合约接口，资金费率为 0）
 - 历史分位：对 OI、资金费率、多空账户比、主动资金流、实现波动率和永续基差计算当前历史分位
 - 周期：1min、5min、15min、30min、1h、4h、12h、1day、1week、1month、all
 - 投资决策：结合杠杆拥挤、主动资金、波动环境、价格趋势及 BTC 成本安全垫生成研究评分
@@ -29,7 +29,7 @@ BTC / ETH 实时市场情报面板，包含 K 线、布林带、EMA 200、未平
 
 访问者的浏览器不直连 Binance（大陆被墙、美国 IP 返回 451），所有行情由 `server.js` 代取：
 
-- REST：`/bapi/spot/*` → api.binance.com/api/v3，`/bapi/fapi/*` → fapi.binance.com/fapi/v1，`/bapi/fdata/*` → fapi.binance.com/futures/data。只放行白名单接口和 11 个标的，带短时缓存并合并相同请求，多人访问时 Binance 请求权重基本不变
+- REST：`/bapi/spot/*` → api.binance.com/api/v3，`/bapi/fapi/*` → fapi.binance.com/fapi/v1，`/bapi/fdata/*` → fapi.binance.com/futures/data。只放行白名单接口和 13 个标的（只有合约的 MSTR、CRCL 的 spot 请求自动转发到 fapi 同名接口），带短时缓存并合并相同请求，多人访问时 Binance 请求权重基本不变
 - 实时推送：`/bstream/kline`（K 线，最多 2 次/秒）、`/bstream/trades`（永续 aggTrade 按 250ms 汇总成 Tick CVD，失败时切现货）。服务器对每个流只开一条上游连接，以 SSE 分发给所有访问者
 - `/api/health` 只做存活检查（不访问上游），`/api/health/binance` 探测服务器到 Binance 现货、合约的连通性（缓存 15 秒）
 - 防滥用：每个接口的查询参数、`limit` 和 `endTime` 都走白名单，随机参数无法绕过缓存；每个 IP 每分钟最多 600 个中转请求（batch 按条数计，单次最多 25 条）；缓存总量上限 48 MB

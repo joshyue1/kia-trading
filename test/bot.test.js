@@ -297,3 +297,21 @@ test('v2 state migrates without losing the account or history', () => {
   assert.equal(v3.events.length, 1);
   assert.equal(engine.portfolioEquity(v3), 10000);
 });
+
+test('adding symbols to a running account keeps the account and rebalances the hold benchmark at its current value', () => {
+  const state = fresh([SYM]);
+  state.symbols[SYM].price = 100;
+  engine.step(state, { [SYM]: { price: 100, funding: [] } }, HOUR);
+  engine.step(state, { [SYM]: { price: 120, funding: [] } }, 2 * HOUR);
+  const before = state.equity.at(-1).hold;
+  assert.ok(before > 11000);
+  assert.deepEqual(engine.addSymbols(state, [SYM, 'MSTRUSDT'], 3 * HOUR), ['MSTRUSDT']);
+  assert.deepEqual(engine.addSymbols(state, [SYM, 'MSTRUSDT'], 3 * HOUR), [], 'adding again is a no-op');
+  assert.equal(state.symbols.MSTRUSDT.books.trend.lastBar, null);
+  engine.step(state, { [SYM]: { price: 120, funding: [] }, MSTRUSDT: { price: 60, funding: [] } }, 4 * HOUR);
+  const after = state.equity.at(-1).hold;
+  // rebalancing pays the entry costs once more, nothing else changes
+  assert.ok(Math.abs(after - before) < before * 0.002, `${before} → ${after}`);
+  assert.equal(engine.portfolioEquity(state), 10000);
+  assert.equal(state.events[0].type, 'ADD');
+});

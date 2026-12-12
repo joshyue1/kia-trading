@@ -225,7 +225,7 @@ function renderKiaLog() {
       : '<div class="kia-empty">还没有完成的交易</div>';
     document.querySelectorAll('.kia-trade').forEach(el => el.addEventListener('toggle', () => el.open && (kia.openTrade = +el.dataset.k)));
   } else {
-    const label = { BUY: '开多', SELL: '开空', EXIT: '平仓', FILTER: '拦截', STALE: '过时', BREAKER: '熔断', PAUSE: '暂停', RESUME: '恢复', ERROR: '错误' };
+    const label = { BUY: '开多', SELL: '开空', EXIT: '平仓', FILTER: '拦截', STALE: '过时', BREAKER: '熔断', PAUSE: '暂停', RESUME: '恢复', ADD: '新增', ERROR: '错误' };
     $('kiaLog').innerHTML = d.events.length
       ? `<div class="kia-events">${d.events
           .map(

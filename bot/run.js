@@ -18,7 +18,9 @@ const path = require('path');
 const { bt, fx } = require('./lib');
 const engine = require('./engine');
 
-const SYMBOLS = ['BTC', 'ETH', 'SUI', 'SOL', 'ZEC', 'NEAR', 'XRP', 'BNB', 'HYPE', 'TRX', 'WLD'].map(a => `${a}USDT`);
+// MSTR and CRCL are equity perpetuals with no Binance spot market: their klines come from USD-M futures.
+const FUTURES_ONLY = new Set(['MSTRUSDT', 'CRCLUSDT']);
+const SYMBOLS = ['BTC', 'ETH', 'SUI', 'SOL', 'ZEC', 'NEAR', 'XRP', 'BNB', 'HYPE', 'TRX', 'WLD', 'MSTR', 'CRCL'].map(a => `${a}USDT`);
 const CAPITAL = Number(process.env.BOT_CAPITAL || 10000);
 const DATA_DIR = process.env.BOT_DATA_DIR || path.join(__dirname, '..', 'data');
 const MAIN_FILE = process.env.BOT_STATE || path.join(DATA_DIR, 'bot-state.json');
@@ -59,7 +61,8 @@ async function klines(symbol, interval, count, now) {
     endTime = null;
   while (rows.length < count + 1) {
     const limit = Math.min(1000, count + 1 - rows.length);
-    const page = await getJSON(`${SPOT}/klines?symbol=${symbol}&interval=${interval}&limit=${limit}${endTime ? `&endTime=${endTime}` : ''}`);
+    const base = FUTURES_ONLY.has(symbol) ? FAPI : SPOT,
+      page = await getJSON(`${base}/klines?symbol=${symbol}&interval=${interval}&limit=${limit}${endTime ? `&endTime=${endTime}` : ''}`);
     if (!page.length) break;
     rows = page.map(bt.parseKline).concat(rows);
     if (page.length < limit) break;
@@ -185,11 +188,20 @@ function save(file, state) {
 }
 function loadOrCreate(file, books, now) {
   const state = readJSON(file);
-  if (state?.version === 3) return state;
-  if (state?.version === 2) {
-    fs.copyFileSync(file, `${file}.v2-${now}.bak`);
-    log(`migrated ${path.basename(file)} v2 → v3`);
-    return engine.migrate(state, books);
+  if (state?.version === 2 || state?.version === 3) {
+    let next = state;
+    if (state.version === 2) {
+      fs.copyFileSync(file, `${file}.v2-${now}.bak`);
+      log(`migrated ${path.basename(file)} v2 → v3`);
+      next = engine.migrate(state, books);
+    }
+    const added = engine.addSymbols(next, SYMBOLS, now);
+    if (added.length) {
+      fs.copyFileSync(file, `${file}.pre-${added.join('-')}-${now}.bak`);
+      log(`${path.basename(file)}: added ${added.join(', ')}`);
+      save(file, next);
+    }
+    return next;
   }
   if (state) fs.renameSync(file, `${file}.v${state.version || 1}-${now}.bak`);
   log(`starting new paper account ${path.basename(file)} with $${CAPITAL}`);

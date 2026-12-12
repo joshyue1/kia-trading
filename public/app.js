@@ -5,7 +5,7 @@ const FDAPI = '/bapi/fdata';
 const frames = ['1s', '1m', '5m', '15m', '30m', '45m', '1h', '2h', '4h', '1d', '1w', '1M'];
 const historyFrames = ['1min', '5min', '15min', '30min', '1h', '4h', '12h', '1day', '1week', '1month', 'all'];
 const supported = new Set(['1s', '1m', '5m', '15m', '30m', '1h', '2h', '4h', '1d', '1w', '1M']);
-const watchAssets = ['SUI', 'SOL', 'ZEC', 'NEAR', 'XRP', 'BNB', 'HYPE', 'TRX', 'WLD'];
+const watchAssets = ['SUI', 'SOL', 'ZEC', 'NEAR', 'XRP', 'BNB', 'HYPE', 'TRX', 'WLD', 'MSTR', 'CRCL']; // MSTR, CRCL: equity perpetuals, futures data only
 const allSymbols = ['BTC', 'ETH', ...watchAssets].map(asset => `${asset}USDT`);
 const state = {
   symbol: 'BTCUSDT',

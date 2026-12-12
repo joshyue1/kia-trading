@@ -142,6 +142,24 @@ function migrate(state, books = BOOKS.filter(b => b.key === 'trend')) {
   return next;
 }
 
+// New symbols join a running account flat. The equal-weight hold benchmark is rebalanced at that moment: its current
+// value is spread evenly over every symbol again at the next prices (holdBase then takes the place of capital).
+function addSymbols(state, symbols, now) {
+  const added = symbols.filter(symbol => !state.symbols[symbol]);
+  if (!added.length) return added;
+  const held = Object.values(state.symbols).some(s => s.holdUnits !== null);
+  if (held) state.holdBase = holdEquity(state);
+  for (const s of Object.values(state.symbols)) s.holdUnits = null;
+  for (const symbol of added) state.symbols[symbol] = newSymbol(state.books);
+  state.events.unshift({
+    t: now,
+    symbol: null,
+    type: 'ADD',
+    msg: `新增观察标的 ${added.map(x => x.replace('USDT', '')).join('、')}${held ? `；等权持有基准按当时价值 $${state.holdBase.toFixed(2)} 重新等权分配` : ''}`,
+  });
+  return added;
+}
+
 const bookOf = (state, key) => state.books.find(b => b.key === key);
 const markOf = (state, p) => state.symbols[p.symbol].price ?? p.entryPrice;
 const unrealized = state => Object.values(state.positions).reduce((sum, p) => sum + p.side * p.qty * (markOf(state, p) - p.entryPrice), 0);
@@ -150,7 +168,7 @@ const grossExposure = state => Object.values(state.positions).reduce((sum, p) =>
 // Equal-weight buy-and-hold of the same symbols from the bot's first prices, with the same entry costs.
 const holdEquity = state =>
   Object.values(state.symbols).reduce(
-    (sum, s) => sum + (s.holdUnits && s.price ? s.holdUnits * s.price : state.capital / Object.keys(state.symbols).length),
+    (sum, s) => sum + (s.holdUnits && s.price ? s.holdUnits * s.price : (state.holdBase ?? state.capital) / Object.keys(state.symbols).length),
     0,
   );
 const utcDate = t => new Date(t).toISOString().slice(0, 10);
@@ -312,7 +330,7 @@ function guards(state, events, now) {
 function recordEquity(state, now) {
   const n = Object.keys(state.symbols).length;
   for (const [symbol, s] of Object.entries(state.symbols))
-    if (s.holdUnits === null && s.price) s.holdUnits = ((state.capital / n) * (1 - bt.FEE)) / (s.price * (1 + bt.slippageFor(symbol)));
+    if (s.holdUnits === null && s.price) s.holdUnits = (((state.holdBase ?? state.capital) / n) * (1 - bt.FEE)) / (s.price * (1 + bt.slippageFor(symbol)));
   const eq = portfolioEquity(state);
   state.peak = Math.max(state.peak, eq);
   const point = { t: now, eq, hold: holdEquity(state), gross: grossExposure(state) / eq },
@@ -518,6 +536,7 @@ module.exports = {
   FILTER_LABEL,
   EXIT_LABEL,
   createState,
+  addSymbols,
   migrate,
   step,
   checkStops,
