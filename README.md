@@ -80,6 +80,16 @@ echo '{"id":"'$(date +%s)'","action":"flatten"}'                > /var/lib/bluet
 
 影子账户下一分钟生效，主账户下一个整点生效。
 
+## Entropy × Arcus 美股套利（纸上交易）
+
+独立进程 `arb/run.js`（systemd 服务 `bluetraders-arb`），$10,000 纸上账户，看板「美股套利」栏目通过只读接口 `/api/arb` 展示。
+
+- 数据：Entropy 是 Hyperliquid 上的股票永续（HIP-3 `io` 市场），盘口、资金费和 30 天每小时资金费历史来自 `api.hyperliquid.xyz/info`；Arcus 是 Robinhood Chain 上的美股代币现货，价格来自 Spot Router `router.spot.arcus.xyz/v1/price` 的指示报价（按 $2,000 询价，已含协议费和 gas）。每分钟一次，每小时刷新两边共同上线的股票列表。
+- 策略：Arcus 买现货 + Entropy 做空同样股数，股价风险对冲，收取空单资金费。开仓条件为持有 7 天的资金费收入（取 24h 与 7 天均值较低者）扣掉现在开平一个来回的成本后 ≥ 10 bp，或 Entropy 买一比 Arcus 含费买价高 ≥ 30 bp。每对 $2,000、空单 3x、最多 3 对。资金费 24h 均值转负、收益达到预期、持有满 30 天时平仓；空单浮亏过大时从备用金补保证金。
+- Arcus 与 Entropy 价格相差超过 3% 的股票不交易（例如 SNDK、IONQ 的 Arcus 代币价格是股价的数倍，可能是代币份额倍数不同；EWY 流动性不足）。
+- 手续费假设：Entropy 吃单 0.01%（HIP-3 growth mode 约 0.009%），Arcus 以报价为准。没有接入钱包、私钥和下单接口。
+- 控制：在 `/var/lib/bluetraders-bot/arb-control.json` 写入 `{"id":"唯一值","action":"pause|resume|flatten","reason":"..."}`；`node arb/run.js --reset` 归档账户重新开始。
+
 ## 线上地址
 
 香港服务器：**https://185.116.89.115**（http 自动跳转到 https）。

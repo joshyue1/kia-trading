@@ -234,6 +234,35 @@ function botView(raw) {
   };
 }
 
+/* ---------- Entropy × Arcus paper arbitrage (separate process: arb/run.js) ---------- */
+// GET /api/arb — read-only view of the arbitrage account; it lives next to the bot's state files.
+const ARB_STATE = process.env.ARB_STATE || path.join(path.dirname(BOT_STATE), 'arb-state.json');
+let arbCache = null;
+function serveArb(request, response) {
+  fs.stat(ARB_STATE, (statError, stat) => {
+    if (statError) return json(response, statError.code === 'ENOENT' ? 404 : 500, { error: 'arbitrage monitor has not run yet' });
+    if (arbCache && arbCache.mtime === stat.mtimeMs) return json(response, 200, arbCache.body);
+    fs.readFile(ARB_STATE, 'utf8', (error, text) => {
+      if (error) return json(response, 500, { error: 'arbitrage state unreadable' });
+      try {
+        const engine = require('./arb/engine'),
+          state = JSON.parse(text),
+          body = {
+            ...state,
+            summary: engine.summary(state),
+            daily: engine.dailyReport(state),
+            equity: state.equity.filter((_, i, a) => a.length <= 2000 || i % Math.ceil(a.length / 2000) === 0 || i === a.length - 1),
+            events: state.events.slice(0, 200),
+          };
+        arbCache = { mtime: stat.mtimeMs, body };
+        json(response, 200, body);
+      } catch {
+        json(response, 500, { error: 'arbitrage state unreadable' });
+      }
+    });
+  });
+}
+
 // Static files are small and few, so keep each one (and its gzip copy) in memory, keyed by mtime.
 const staticCache = new Map();
 const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.json', '.svg']);
@@ -294,6 +323,7 @@ const server = http.createServer((request, response) => {
   if (pathname === '/api/strategy/ibit') return serveIbit(response);
   if (pathname === '/api/cycle') return serveCycle(response);
   if (pathname === '/api/bot') return serveBot(request, response);
+  if (pathname === '/api/arb') return serveArb(request, response);
   if (request.url.startsWith('/bapi/')) return relayRest(request, response);
   if (request.url.startsWith('/bstream/')) return relayStream(request, response);
   if (pathname === '/api/health') return json(response, 200, { status: 'ok', uptime: Math.round(process.uptime()) });

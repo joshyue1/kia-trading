@@ -1319,6 +1319,7 @@ function init() {
   initFactorLab();
   initFactorDecision();
   initKia();
+  initArb();
   initCycle();
   loadMarket().then(() => {
     loadDerivatives();

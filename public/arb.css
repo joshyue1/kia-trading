@@ -1,0 +1,28 @@
+/* Entropy × Arcus panel — layout and tables come from bot.css (.kia-*) and macro4d.css (.heat-table) */
+.arb-canvas {
+  display: block;
+  width: 100%;
+  height: 170px;
+}
+#arbLog {
+  overflow-x: auto;
+}
+.arb-table {
+  min-width: 980px;
+}
+.arb-table tbody tr {
+  cursor: pointer;
+}
+.arb-table tbody tr:hover,
+.arb-table tbody tr.active {
+  background: #0d2945;
+}
+.arb-table td.arb-signal {
+  max-width: 320px;
+  white-space: normal;
+  line-height: 1.4;
+  text-align: left;
+}
+.arb-table .warn {
+  color: var(--amber);
+}
