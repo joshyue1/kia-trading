@@ -19,7 +19,7 @@ test('relay rejects anything that would fragment the cache', () => {
   assert.equal(status('symbol=BTCUSDT&interval=1h&limit=1000&endTime=1765000000001'), 400);
   assert.equal(status('symbol=BTCUSDT&interval=1h&limit=1000&endTime=99999999999999'), 400);
   assert.equal(status('symbol=BTCUSDT&symbol=ETHUSDT&interval=1h'), 400);
-  assert.equal(status('symbol=DOGEUSDT&interval=1h&limit=2'), 400);
+  assert.equal(status('symbol=PEPEUSDT&interval=1h&limit=2'), 400);
   assert.equal(status('symbol=BTCUSDT&interval=7m&limit=2'), 400);
 });
 

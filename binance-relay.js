@@ -14,7 +14,9 @@ const USER_AGENT = 'Bluetraders/1.1';
 // MSTR and CRCL are equity perpetuals: Binance lists them on USD-M futures only, with no spot market.
 const FUTURES_ONLY = new Set(['MSTRUSDT', 'CRCLUSDT']);
 const SYMBOLS = new Set([
-  ...['BTC', 'ETH', 'SUI', 'SOL', 'ZEC', 'NEAR', 'XRP', 'BNB', 'HYPE', 'TRX', 'WLD'].map(asset => `${asset}USDT`),
+  ...['BTC', 'ETH', 'SUI', 'SOL', 'ZEC', 'NEAR', 'XRP', 'BNB', 'HYPE', 'TRX', 'WLD', 'ENA', 'AAVE', 'DOGE', 'UNI', 'LINK', 'SEI'].map(
+    asset => `${asset}USDT`,
+  ),
   ...FUTURES_ONLY,
 ]);
 const INTERVALS = new Set([

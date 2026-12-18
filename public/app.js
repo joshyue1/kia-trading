@@ -5,7 +5,9 @@ const FDAPI = '/bapi/fdata';
 const frames = ['1s', '1m', '5m', '15m', '30m', '45m', '1h', '2h', '4h', '1d', '1w', '1M'];
 const historyFrames = ['1min', '5min', '15min', '30min', '1h', '4h', '12h', '1day', '1week', '1month', 'all'];
 const supported = new Set(['1s', '1m', '5m', '15m', '30m', '1h', '2h', '4h', '1d', '1w', '1M']);
-const watchAssets = ['SUI', 'SOL', 'ZEC', 'NEAR', 'XRP', 'BNB', 'HYPE', 'TRX', 'WLD', 'MSTR', 'CRCL']; // MSTR, CRCL: equity perpetuals, futures data only
+const watchAssets = ['SUI', 'SOL', 'ZEC', 'NEAR', 'XRP', 'BNB', 'HYPE', 'TRX', 'WLD', 'MSTR', 'CRCL', 'ENA', 'AAVE', 'DOGE', 'UNI', 'LINK', 'SEI']; // MSTR, CRCL: equity perpetuals, futures data only
+// Watchlist ranking by 可投资度 (same score as the detail panel), refreshed every 10 min and on history-period change.
+const rank = { scores: {}, token: 0, timer: null, running: false };
 const allSymbols = ['BTC', 'ETH', ...watchAssets].map(asset => `${asset}USDT`);
 const state = {
   symbol: 'BTCUSDT',
@@ -954,12 +956,10 @@ function metricCard(metric) {
   const tone = metric.score >= 62 ? 'bull' : metric.score <= 38 ? 'bear' : 'neutral';
   return `<article class="percentile-card ${tone}" style="--percentile:${metric.percentile}%"><div class="percentile-head"><small>${metric.label}</small><b>${tone === 'bull' ? '偏多' : tone === 'bear' ? '风险' : '中性'}</b></div><div class="percentile-value"><strong>${metric.display}</strong><span>历史分位 ${metric.percentile}%</span></div><div class="percentile-track"><i></i></div><svg viewBox="0 0 100 56" preserveAspectRatio="none"><polyline points="${sparkPoints(metric.values)}"/></svg><p>${metric.reason}</p></article>`;
 }
-async function loadHistoryAnalytics() {
-  const config = historyConfig(state.historyFrame),
-    symbol = state.symbol;
-  $('historyNote').textContent =
-    config.note || '历史分位基于所选周期的最近公开样本；极端分位代表拥挤或异常，不等同于确定方向。';
-  $('percentileGrid').innerHTML = '<div class="empty-market">LOADING HISTORICAL DISTRIBUTIONS…</div>';
+// Fetch the six historical-percentile inputs for one symbol and score them (0-100 each; 可投资度 = mean).
+// Shared by the detail panel and the watchlist ranking so both show the same number.
+// fb: live fallbacks for the currently selected symbol only (empty for ranking).
+async function investmentFor(symbol, config, fb = {}) {
   const requests = [
     getJSON(`${FDAPI}/openInterestHist?symbol=${symbol}&period=${config.derivative}&limit=${config.limit}`),
     getJSON(`${FAPI}/fundingRate?symbol=${symbol}&limit=500`),
@@ -994,10 +994,10 @@ async function loadHistoryAnalytics() {
     }),
     basisValues = unwrap(basisResult).map(row => (+row.basis / +row.indexPrice) * 100);
   const current = {
-    oi: oiValues.at(-1) || state.derivatives.oiUsd || 0,
-    funding: fundingValues.at(-1) ?? (state.derivatives.funding || 0) * 100,
-    ratio: ratioValues.at(-1) || state.derivatives.ratio || 1,
-    flow: flowValues.at(-1) ?? ((state.derivatives.taker || 1) - 1) * 100,
+    oi: oiValues.at(-1) || fb.oiUsd || 0,
+    funding: fundingValues.at(-1) ?? (fb.funding || 0) * 100,
+    ratio: ratioValues.at(-1) || fb.ratio || 1,
+    flow: flowValues.at(-1) ?? ((fb.taker || 1) - 1) * 100,
     vol: volValues.at(-1) || 0,
     basis: basisValues.at(-1) ?? 0,
   };
@@ -1018,6 +1018,20 @@ async function loadHistoryAnalytics() {
     vol: clamp(85 - Math.max(0, percentiles.vol - 55) * 1.5),
     basis: clamp(80 - Math.max(0, percentiles.basis - 65) * 1.8 + (current.basis < 0 ? 8 : 0)),
   };
+  const investment = Math.round(Object.values(scores).reduce((sum, value) => sum + value, 0) / Object.keys(scores).length);
+  return { oiValues, fundingValues, ratioValues, flowValues, volValues, basisValues, current, priceTrend, percentiles, scores, investment };
+}
+async function loadHistoryAnalytics() {
+  const config = historyConfig(state.historyFrame),
+    symbol = state.symbol;
+  $('historyNote').textContent =
+    config.note || '历史分位基于所选周期的最近公开样本；极端分位代表拥挤或异常，不等同于确定方向。';
+  $('percentileGrid').innerHTML = '<div class="empty-market">LOADING HISTORICAL DISTRIBUTIONS…</div>';
+  const r = await investmentFor(symbol, config, state.derivatives);
+  if (symbol !== state.symbol) return;
+  const { oiValues, fundingValues, ratioValues, flowValues, volValues, basisValues, current, priceTrend, percentiles, scores } = r;
+  rank.scores[symbol] = { score: r.investment, at: Date.now(), frame: state.historyFrame };
+  renderWatchlist();
   const metrics = [
     {
       label: '未平仓合约 OI',
@@ -1107,6 +1121,11 @@ function renderWatchlist() {
     if (!button) return;
     const price = button.querySelector('span'),
       change = button.querySelector('em');
+    const r = rank.scores[symbol],
+      badge = button.querySelector('i');
+    badge.textContent = r ? `#${rankOf(symbol)} · ${r.score}` : rank.running ? '…' : '--';
+    badge.className = r ? (r.score >= 65 ? 'bull' : r.score <= 40 ? 'bear' : 'neutral') : '';
+    badge.title = r ? `可投资度 ${r.score}（${r.frame} 历史分位：OI / 资金费率 / 多空比 / 主动资金 / 波动率 / 基差）` : '';
     if (ticker) {
       const value = +ticker.lastPrice,
         delta = +ticker.priceChangePercent;
@@ -1116,6 +1135,45 @@ function renderWatchlist() {
     }
     button.classList.toggle('active', state.symbol === symbol);
   });
+  // reorder buttons: highest 可投资度 first, unscored keep their configured order at the end
+  const list = $('watchlist'),
+    sorted = [...list.children].sort(
+      (a, b) =>
+        (rank.scores[b.dataset.symbol]?.score ?? -1) - (rank.scores[a.dataset.symbol]?.score ?? -1) ||
+        watchAssets.indexOf(a.dataset.symbol.replace('USDT', '')) - watchAssets.indexOf(b.dataset.symbol.replace('USDT', '')),
+    );
+  if (sorted.some((el, i) => list.children[i] !== el)) sorted.forEach(el => list.appendChild(el));
+  const note = $('watchRankNote');
+  if (note) note.textContent = `${watchAssets.length} ASSETS · 按可投资度排名 · ${state.historyFrame}${rank.running ? ' · 更新中' : ''}`;
+}
+function rankOf(symbol) {
+  const mine = rank.scores[symbol]?.score;
+  return 1 + watchAssets.filter(a => (rank.scores[`${a}USDT`]?.score ?? -1) > mine).length;
+}
+async function loadRanking() {
+  const token = ++rank.token,
+    frame = state.historyFrame,
+    config = historyConfig(frame),
+    queue = watchAssets.map(a => `${a}USDT`);
+  rank.running = true;
+  renderWatchlist();
+  const worker = async () => {
+    while (queue.length && token === rank.token) {
+      const symbol = queue.shift();
+      try {
+        const r = await investmentFor(symbol, config);
+        if (token !== rank.token) return;
+        rank.scores[symbol] = { score: r.investment, at: Date.now(), frame };
+      } catch {}
+      renderWatchlist();
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  if (token !== rank.token) return;
+  rank.running = false;
+  renderWatchlist();
+  clearTimeout(rank.timer);
+  rank.timer = setTimeout(loadRanking, 600000);
 }
 function escapeHtml(value) {
   const node = document.createElement('div');
@@ -1293,6 +1351,7 @@ function init() {
         .querySelectorAll('.history-periods button')
         .forEach(item => item.classList.toggle('active', item === button));
       loadHistoryAnalytics();
+      loadRanking();
     };
     $('historyPeriods').appendChild(button);
   });
@@ -1300,7 +1359,7 @@ function init() {
     const button = document.createElement('button');
     button.className = 'watch-asset';
     button.dataset.symbol = `${asset}USDT`;
-    button.innerHTML = `<b>${asset}</b><span>--</span><em>--</em>`;
+    button.innerHTML = `<b>${asset}</b><i>--</i><span>--</span><em>--</em>`;
     button.onclick = () => selectSymbol(button.dataset.symbol);
     $('watchlist').appendChild(button);
   });
@@ -1325,6 +1384,7 @@ function init() {
     loadDerivatives();
     loadHistoryAnalytics();
     loadMacroTelemetry();
+    setTimeout(loadRanking, 2500); // after the selected symbol's own requests
   });
   connectTickFeed();
   setInterval(tickClock, 1000);
