@@ -6,6 +6,10 @@ const frames = ['1s', '1m', '5m', '15m', '30m', '45m', '1h', '2h', '4h', '1d', '
 const historyFrames = ['1min', '5min', '15min', '30min', '1h', '4h', '12h', '1day', '1week', '1month', 'all'];
 const supported = new Set(['1s', '1m', '5m', '15m', '30m', '1h', '2h', '4h', '1d', '1w', '1M']);
 const watchAssets = ['SUI', 'SOL', 'ZEC', 'NEAR', 'XRP', 'BNB', 'HYPE', 'TRX', 'WLD', 'MSTR', 'CRCL', 'ENA', 'AAVE', 'DOGE', 'UNI', 'LINK', 'SEI', 'NIL']; // MSTR, CRCL: equity perpetuals, futures data only
+// On-chain tokens with no Binance market: price/24h from DexScreener (via /bapi/dex), not ranked
+// (可投资度 needs futures OI / funding / basis); click opens the DexScreener pair page.
+const dexAssets = [{ name: 'USEFUL', chain: 'solana', address: 'GWTP6M5bxhaJ1k2Kxvf8hhYaHE6jZMhh4cKzFuCpnc83' }];
+const dexState = {};
 // Watchlist ranking by 可投资度 (same score as the detail panel), refreshed every 10 min and on history-period change.
 const rank = { scores: {}, token: 0, timer: null, running: false };
 const allSymbols = ['BTC', 'ETH', ...watchAssets].map(asset => `${asset}USDT`);
@@ -1136,15 +1140,41 @@ function renderWatchlist() {
     button.classList.toggle('active', state.symbol === symbol);
   });
   // reorder buttons: highest 可投资度 first, unscored keep their configured order at the end
-  const list = $('watchlist'),
+  const order = el => (el.dataset.dex ? -2 : (rank.scores[el.dataset.symbol]?.score ?? -1)),
+    list = $('watchlist'),
     sorted = [...list.children].sort(
       (a, b) =>
-        (rank.scores[b.dataset.symbol]?.score ?? -1) - (rank.scores[a.dataset.symbol]?.score ?? -1) ||
+        order(b) - order(a) ||
         watchAssets.indexOf(a.dataset.symbol.replace('USDT', '')) - watchAssets.indexOf(b.dataset.symbol.replace('USDT', '')),
     );
   if (sorted.some((el, i) => list.children[i] !== el)) sorted.forEach(el => list.appendChild(el));
   const note = $('watchRankNote');
-  if (note) note.textContent = `${watchAssets.length} ASSETS · 按可投资度排名 · ${state.historyFrame}${rank.running ? ' · 更新中' : ''}`;
+  if (note) note.textContent = `${watchAssets.length + dexAssets.length} ASSETS · 按可投资度排名 · ${state.historyFrame}${rank.running ? ' · 更新中' : ''}`;
+}
+async function loadDex() {
+  await Promise.allSettled(
+    dexAssets.map(async asset => {
+      const data = await getJSON(`/bapi/dex/tokens?address=${asset.address}`),
+        pairs = (data.pairs || []).filter(p => p.chainId === asset.chain && p.baseToken?.address === asset.address),
+        best = pairs.sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0))[0];
+      if (best) dexState[asset.address] = best;
+    }),
+  );
+  dexAssets.forEach(asset => {
+    const button = document.querySelector(`.watch-asset[data-dex="${asset.address}"]`),
+      pair = dexState[asset.address];
+    if (!button || !pair) return;
+    const value = +pair.priceUsd,
+      delta = +(pair.priceChange?.h24 ?? 0),
+      change = button.querySelector('em');
+    button.querySelector('span').textContent = `$${fmt(value, value >= 1 ? 3 : value >= 0.01 ? 5 : 7)}`;
+    change.textContent = `${delta >= 0 ? '+' : ''}${fmt(delta)}%`;
+    change.style.color = delta >= 0 ? 'var(--green)' : 'var(--red)';
+    button.title =
+      `${asset.name} · ${pair.dexId} ${pair.baseToken.symbol}/${pair.quoteToken.symbol} · ` +
+      `流动性 $${compact(pair.liquidity?.usd || 0)} · 24h 成交 $${compact(pair.volume?.h24 || 0)} · ` +
+      `市值 $${compact(pair.marketCap || pair.fdv || 0)}\n链上代币，无合约数据，不参与可投资度排名。点击打开 DexScreener`;
+  });
 }
 function rankOf(symbol) {
   const mine = rank.scores[symbol]?.score;
@@ -1363,6 +1393,19 @@ function init() {
     button.onclick = () => selectSymbol(button.dataset.symbol);
     $('watchlist').appendChild(button);
   });
+  dexAssets.forEach(asset => {
+    const button = document.createElement('button');
+    button.className = 'watch-asset';
+    button.dataset.dex = asset.address;
+    button.innerHTML = `<b>${asset.name}</b><i class="dex">DEX · 不排名</i><span>--</span><em>--</em>`;
+    button.onclick = () => {
+      const pair = dexState[asset.address];
+      window.open(pair?.url || `https://dexscreener.com/${asset.chain}/${asset.address}`, '_blank', 'noopener');
+    };
+    $('watchlist').appendChild(button);
+  });
+  loadDex();
+  setInterval(loadDex, 60000);
   document.querySelectorAll('.asset').forEach(x => (x.onclick = () => selectSymbol(x.dataset.symbol)));
   $('language').onchange = e => translate(e.target.value);
   $('notifyBtn').onclick = () => Notification.requestPermission();

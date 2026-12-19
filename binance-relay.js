@@ -37,6 +37,10 @@ const INTERVALS = new Set([
   '1w',
   '1M',
 ]);
+// On-chain tokens with no Binance market (watchlist "DEX" tiles). Only these contract addresses are relayed.
+const DEX_TOKENS = new Set([
+  'GWTP6M5bxhaJ1k2Kxvf8hhYaHE6jZMhh4cKzFuCpnc83', // USEFUL (Solana)
+]);
 const PERIODS = new Set(['5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d']);
 // Every `limit` the dashboard actually asks for. Anything else is rejected so the cache key space stays small.
 const LIMITS = new Set([1, 2, 5, 10, 20, 24, 50, 100, 120, 200, 210, 260, 365, 500, 630, 1000]);
@@ -80,6 +84,13 @@ const UPSTREAM = {
       basis: { ttl: 60000, params: ['pair', 'contractType', 'period', 'limit'] },
     },
   },
+  // DexScreener: /bapi/dex/tokens?address=<CA>  ->  api.dexscreener.com/latest/dex/tokens/<CA>
+  dex: {
+    base: 'https://api.dexscreener.com/latest/dex',
+    endpoints: {
+      tokens: { ttl: 30000, params: ['address'] },
+    },
+  },
 };
 
 /* ---------- validation ---------- */
@@ -94,6 +105,7 @@ function validate(searchParams, allowed) {
   const p = Object.fromEntries(searchParams);
   if ('symbol' in p && !SYMBOLS.has(p.symbol)) return reject(400, 'Symbol not allowed');
   if ('pair' in p && !SYMBOLS.has(p.pair)) return reject(400, 'Symbol not allowed');
+  if ('address' in p && !DEX_TOKENS.has(p.address)) return reject(400, 'Token not allowed');
   if ('interval' in p && !INTERVALS.has(p.interval)) return reject(400, 'Interval not allowed');
   if ('period' in p && !PERIODS.has(p.period)) return reject(400, 'Period not allowed');
   if ('contractType' in p && p.contractType !== 'PERPETUAL') return reject(400, 'contractType not allowed');
@@ -217,7 +229,11 @@ async function resolve(pathWithQuery) {
   incoming.searchParams.sort();
   // Historical pages (explicit endTime) never change, so they can be cached for much longer.
   const ttl = incoming.searchParams.has('endTime') ? 600000 : spec.ttl;
-  const url = `${upstream.base}/${endpoint}${incoming.search}`;
+  // DexScreener takes the token address in the path, not the query string.
+  const url =
+    venue === 'dex'
+      ? `${upstream.base}/${endpoint}/${incoming.searchParams.get('address')}`
+      : `${upstream.base}/${endpoint}${incoming.search}`;
   const hit = cache.get(url);
   if (hit && Date.now() - hit.at < hit.ttl) return { status: hit.status, body: hit.body, ttl, url };
   try {

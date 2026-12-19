@@ -99,6 +99,9 @@ body {
 .watch-asset i.neutral {
   color: var(--amber);
 }
+.watch-asset i.dex {
+  color: var(--muted);
+}
 .watch-asset {
   min-width: 0;
   padding: 12px 9px;

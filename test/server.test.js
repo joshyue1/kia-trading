@@ -23,6 +23,12 @@ test('relay rejects anything that would fragment the cache', () => {
   assert.equal(status('symbol=BTCUSDT&interval=7m&limit=2'), 400);
 });
 
+test('relay only passes whitelisted DEX token addresses', () => {
+  assert.equal(validate(q('address=GWTP6M5bxhaJ1k2Kxvf8hhYaHE6jZMhh4cKzFuCpnc83'), ['address']), null);
+  assert.equal(validate(q('address=So11111111111111111111111111111111111111112'), ['address'])?.status, 400);
+  assert.equal(validate(q('address=GWTP6M5bxhaJ1k2Kxvf8hhYaHE6jZMhh4cKzFuCpnc83&x=1'), ['address'])?.status, 400);
+});
+
 test('cached() merges concurrent callers and does not cache failures', async () => {
   let calls = 0;
   const load = () => new Promise(r => setTimeout(() => r(++calls), 10));
